@@ -1,0 +1,47 @@
+# Codemagic build for the iPhone and iPad app. app/ is the web app; mobile/ is a Capacitor shell around it.
+# One-time setup in the Codemagic web UI: add this repo, and under Team settings > Integrations > Developer Portal
+# use the App Store Connect API key that is already there for Saturday Sweater (named "SaturdaySweaterASC").
+# Automatic signing creates the bundle id app.familyline.memories on first build.
+# To build: push a tag that starts with ios-, for example ios-1.0.0-1.
+workflows:
+  ios-app-store:
+    name: iOS to App Store Connect
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: SaturdaySweaterASC
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.familyline.memories
+      vars:
+        LT_RELEASE: "1"
+      node: 22
+      xcode: latest
+    triggering:
+      events: [tag]
+      tag_patterns:
+        - pattern: 'ios-*'
+    scripts:
+      - name: Server tests
+        script: cd server && npm ci && npm test
+      - name: Install
+        script: cd mobile && npm ci
+      - name: Copy the web app into the shell
+        script: cd mobile && npm run web && npx cap sync ios
+      - name: Signing
+        script: xcode-project use-profiles
+      - name: Version and build number
+        script: |
+          cd mobile/ios/App
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER:-1};/g; s/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = 1.0.0;/g" App.xcodeproj/project.pbxproj
+          grep -E "CURRENT_PROJECT_VERSION|MARKETING_VERSION" App.xcodeproj/project.pbxproj
+      - name: Build the IPA
+        script: xcode-project build-ipa --project mobile/ios/App/App.xcodeproj --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        # The build lands in App Store Connect. Choosing it for review and pressing Submit stays a manual step.
+        submit_to_testflight: false

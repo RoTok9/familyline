@@ -1,0 +1,10 @@
+{
+  "appId": "app.familyline.memories",
+  "appName": "Family Line",
+  "webDir": "www",
+  "backgroundColor": "#1E4B3C",
+  "ios": { "contentInset": "never", "backgroundColor": "#1E4B3C" },
+  "plugins": {
+    "LocalNotifications": { "iconColor": "#1E4B3C" }
+  }
+}

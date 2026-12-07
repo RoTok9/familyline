@@ -1,0 +1,219 @@
+// End-to-end checks against a local `wrangler dev`. Run: npm test (starts and stops the server itself).
+import { spawn } from "node:child_process";
+const PORT = 8791, BASE = "http://127.0.0.1:" + PORT;
+let pass = 0, failed = 0;
+const ok = (c, name) => { if (c) pass++; else { failed++; console.log("FAIL:", name); } };
+const call = async (method, path, { auth, body, raw, headers = {}, admin } = {}) => {
+  const h = { ...headers };
+  if (auth) h.authorization = "Bearer " + auth;
+  if (admin) h["x-admin-key"] = admin;
+  if (body && !raw) h["content-type"] = "application/json";
+  const r = await fetch(BASE + path, { method, headers: h, body: raw ? body : body ? JSON.stringify(body) : undefined });
+  const ct = r.headers.get("content-type") || "";
+  return { status: r.status, headers: r.headers, data: ct.includes("json") ? await r.json() : new Uint8Array(await r.arrayBuffer()) };
+};
+const jpeg = (n) => { const a = new Uint8Array(n); a[0] = 0xff; a[1] = 0xd8; a[2] = 0xff; a[n - 2] = 0xff; a[n - 1] = 0xd9; return a; };
+
+const srv = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "ADMIN_KEY:test-admin", "--persist-to", "/tmp/lt-test-" + Date.now()], { stdio: ["ignore", "pipe", "pipe"] });
+let log = ""; srv.stdout.on("data", (d) => (log += d)); srv.stderr.on("data", (d) => (log += d));
+const stop = () => { try { srv.kill("SIGTERM"); } catch {} };
+try {
+  let up = false;
+  for (let i = 0; i < 90 && !up; i++) { await new Promise((r) => setTimeout(r, 1000)); try { up = (await fetch(BASE + "/health")).ok; } catch {} }
+  if (!up) throw new Error("server did not start\n" + log.slice(-2000));
+
+  // create a family
+  let r = await call("POST", "/v1/families", { body: { familyName: "The Hartwells", name: "Dana" } });
+  ok(r.status === 400 && r.data.error === "terms", "create needs terms");
+  r = await call("POST", "/v1/families", { body: { familyName: "The Hartwells", name: "Dana", agreed: true } });
+  ok(r.status === 200 && r.data.auth, "create family");
+  const dana = r.data.auth;
+  r = await call("GET", "/v1/f/state", { auth: dana });
+  ok(r.data.me.role === "organizer" && r.data.family.name === "The Hartwells" && /^[A-Z2-9]{9}$/.test(r.data.family.code), "state for organizer");
+  ok(typeof r.data.question.text === "string" && r.data.question.text.length > 10, "weekly question present");
+  const code = r.data.family.code, fid = r.data.family.id;
+
+  // join
+  r = await call("POST", "/v1/join", { body: { code: "ZZZZZZZZZ", name: "Sam", agreed: true } });
+  ok(r.status === 404, "bad invite code rejected");
+  r = await call("POST", "/v1/join", { body: { code: code.slice(0, 3) + "-" + code.slice(3, 6).toLowerCase() + " " + code.slice(6), name: "Sam", agreed: true } });
+  ok(r.status === 200, "join with a loosely typed code");
+  const sam = r.data.auth, samId = r.data.memberId;
+  r = await call("POST", "/v1/join", { body: { code, name: "Grandma Ruth", agreed: true } });
+  const ruth = r.data.auth, ruthId = r.data.memberId;
+  r = await call("GET", "/v1/f/state", { auth: sam });
+  ok(r.data.members.length === 3 && new Set(r.data.members.map((m) => m.ink)).size === 3, "three members, three inks");
+
+  // internal routes are not reachable from outside
+  r = await call("POST", "/v1/f/_join", { auth: sam, body: { name: "Sneak" } });
+  ok(r.status === 404, "internal join blocked");
+  r = await call("GET", "/v1/f/state", { auth: fid + ".nobody.token" });
+  ok(r.status === 401, "bad token rejected");
+  r = await call("GET", "/v1/f/state", { auth: sam.replace(/.$/, "0") + "1" });
+  ok(r.status === 401, "tampered token rejected");
+
+  // memories
+  r = await call("POST", "/v1/f/memories", { auth: sam, body: { title: "", year: 2009 } });
+  ok(r.status === 400, "memory needs a title");
+  r = await call("POST", "/v1/f/memories", { auth: sam, body: { title: "Lake cabin, the canoe tipped", year: 2009, month: 7, story: "Dad said it could not tip." } });
+  ok(r.status === 200 && r.data.id, "add memory");
+  const mem = r.data.id;
+  r = await call("POST", "/v1/f/memories", { auth: ruth, body: { title: "Moving into Elm Street", year: 1978 } });
+  const mem2 = r.data.id;
+  const thumb = jpeg(900), full = jpeg(50000), both = new Uint8Array(thumb.length + full.length); both.set(thumb); both.set(full, thumb.length);
+  r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: dana, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "x-photo-w": "1600", "x-photo-h": "1200", "content-type": "application/octet-stream" } });
+  ok(r.status === 403, "only the author adds photos");
+  r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: sam, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "x-photo-w": "1600", "x-photo-h": "1200", "content-type": "application/octet-stream" } });
+  ok(r.status === 200 && r.data.id, "add photo");
+  const photo = r.data.id;
+  r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: sam, body: new Uint8Array(2000), raw: true, headers: { "x-thumb-bytes": "900", "content-type": "application/octet-stream" } });
+  ok(r.status === 400, "non-jpeg rejected");
+  r = await call("GET", `/v1/f/photos/${photo}?size=thumb`, { auth: ruth });
+  ok(r.status === 200 && r.data.length === 900 && r.headers.get("content-type") === "image/jpeg", "thumb comes back");
+  r = await call("GET", `/v1/f/photos/${photo}`, { auth: ruth });
+  ok(r.data.length === 50000, "full photo comes back");
+  r = await call("GET", `/v1/f/photos/${photo}`, {});
+  ok(r.status === 401, "photo needs sign-in");
+
+  // sides and hearts
+  r = await call("POST", `/v1/f/memories/${mem}/sides`, { auth: dana, body: { body: "I was in the canoe. He stood up." } });
+  ok(r.status === 200, "add my side");
+  const side = r.data.id;
+  r = await call("POST", `/v1/f/memories/${mem}/heart`, { auth: ruth });
+  ok(r.data.hearted === true && r.data.hearts === 1, "heart on");
+  r = await call("GET", "/v1/f/memories", { auth: dana });
+  ok(r.data.memories.length === 2 && r.data.memories[0].year === 2009 && r.data.memories[0].sides === 1 && r.data.memories[0].photos.length === 1, "list sorted newest year first with counts");
+  r = await call("GET", `/v1/f/memories/${mem}`, { auth: ruth });
+  ok(r.data.sideList.length === 1 && r.data.hearted === true, "memory detail");
+  r = await call("PUT", `/v1/f/memories/${mem}`, { auth: dana, body: { title: "x", year: 2009 } });
+  ok(r.status === 403, "only the author edits");
+  r = await call("PUT", `/v1/f/memories/${mem}`, { auth: sam, body: { title: "Lake cabin: the canoe tipped", year: 2009, month: 7, day: 4, story: "Dad said it could not tip." } });
+  ok(r.status === 200 && r.data.day === 4 && r.data.edited, "author edits");
+
+  // word filter
+  r = await call("POST", `/v1/f/memories/${mem}/sides`, { auth: ruth, body: { body: "watch porn here" } });
+  ok(r.status === 400 && r.data.error === "words", "severe wording blocked");
+  r = await call("POST", `/v1/f/memories/${mem}/sides`, { auth: ruth, body: { body: "That damn canoe. Grapes of wrath." } });
+  ok(r.status === 200, "ordinary wording allowed");
+
+  // weekly question
+  r = await call("POST", "/v1/f/question/answer", { auth: ruth, body: { body: "A yellow kitchen on Elm Street." } });
+  ok(r.status === 200, "answer the question");
+  r = await call("POST", "/v1/f/question/answer", { auth: ruth, body: { body: "A yellow kitchen on Elm Street, with a radio." } });
+  r = await call("GET", "/v1/f/question", { auth: sam });
+  ok(r.data.answers.length === 1 && r.data.answers[0].body.includes("radio") && r.data.current, "one answer per person per week, editable");
+  const answer = r.data.answers[0].id;
+  r = await call("GET", "/v1/f/questions", { auth: sam });
+  ok(r.data.weeks.length === 1 && r.data.weeks[0].answers === 1, "question archive");
+  r = await call("GET", "/v1/f/question?week=2999-W01", { auth: sam });
+  ok(r.status === 404, "future weeks hidden");
+
+  // report: hides for the reporter, a second report holds it for everyone
+  r = await call("POST", "/v1/f/report", { auth: sam, body: { kind: "side", targetId: side, reason: "unkind" } });
+  ok(r.status === 200, "report a side");
+  r = await call("GET", `/v1/f/memories/${mem}`, { auth: sam });
+  ok(!r.data.sideList.some((s) => s.id === side), "reported item hidden for the reporter");
+  r = await call("GET", `/v1/f/memories/${mem}`, { auth: ruth });
+  ok(r.data.sideList.some((s) => s.id === side), "still visible to others after one report");
+  await call("POST", "/v1/f/report", { auth: ruth, body: { kind: "side", targetId: side, reason: "unkind" } });
+  r = await call("POST", `/v1/f/memories/${mem2}/sides`, { auth: sam, body: { body: "second" } });
+  r = await call("GET", "/v1/f/reports", { auth: sam });
+  ok(r.status === 403, "members cannot review reports");
+  r = await call("GET", "/v1/f/reports", { auth: dana });
+  ok(r.data.reports.length === 2 && r.data.reports[0].preview.includes("canoe"), "organizer sees reports with a preview");
+  r = await call("GET", "/admin/reports", { admin: "test-admin" });
+  ok(r.status === 200 && r.data.open.length === 2 && r.data.open[0].familyId === fid, "developer report index");
+  r = await call("GET", "/admin/reports", { admin: "wrong" });
+  ok(r.status === 404, "admin needs the key");
+  r = await call("GET", `/admin/family/${fid}/reports`, { admin: "test-admin" });
+  ok(r.data.reports.length === 2, "developer sees a family's open reports");
+  r = await call("POST", `/v1/f/reports/${r.data.reports[0].id}/resolve`, { auth: dana, body: { action: "remove" } });
+  ok(r.status === 200, "organizer removes reported item");
+  r = await call("GET", `/v1/f/memories/${mem}`, { auth: ruth });
+  ok(!r.data.sideList.some((s) => s.id === side), "removed for everyone");
+  r = await call("GET", "/admin/reports", { admin: "test-admin" });
+  ok(r.data.open.length === 0, "report index cleared when resolved");
+
+  // block
+  r = await call("POST", "/v1/f/block", { auth: ruth, body: { memberId: samId } });
+  r = await call("GET", "/v1/f/memories", { auth: ruth });
+  ok(r.data.memories.length === 1 && r.data.memories[0].id === mem2, "blocked member's memories hidden");
+  r = await call("DELETE", `/v1/f/block/${samId}`, { auth: ruth });
+  r = await call("GET", "/v1/f/memories", { auth: ruth });
+  ok(r.data.memories.length === 2, "unblock restores them");
+
+  // move to a new device
+  r = await call("POST", "/v1/f/login-code", { auth: sam, body: { memberId: ruthId } });
+  ok(r.status === 403, "members cannot make codes for others");
+  r = await call("POST", "/v1/f/login-code", { auth: dana, body: { memberId: ruthId } });
+  ok(r.status === 200 && r.data.code, "organizer makes a sign-in code");
+  const login = r.data.code;
+  r = await call("POST", "/v1/signin", { body: { code: login } });
+  ok(r.status === 200 && r.data.memberId === ruthId, "sign in on a new device");
+  const ruth2 = r.data.auth;
+  r = await call("GET", "/v1/f/state", { auth: ruth });
+  ok(r.status === 401, "old device signed out");
+  r = await call("POST", "/v1/signin", { body: { code: login } });
+  ok(r.status === 404, "sign-in code works once");
+  r = await call("POST", "/v1/join", { body: { code: login, name: "X", agreed: true } });
+  ok(r.status === 404, "a sign-in code is not an invite");
+
+  // invite code rotation
+  r = await call("POST", "/v1/f/invite/new", { auth: dana });
+  const code2 = r.data.code;
+  r = await call("POST", "/v1/join", { body: { code, name: "Late", agreed: true } });
+  ok(r.status === 404, "old invite code stops working");
+  r = await call("POST", "/v1/join", { body: { code: code2, name: "Cousin Lee", agreed: true } });
+  ok(r.status === 200, "new invite code works");
+  const lee = r.data.auth, leeId = r.data.memberId;
+
+  // export
+  r = await call("GET", "/v1/f/export", { auth: dana });
+  ok(r.data.memories.length === 2 && r.data.questions.length === 1 && r.data.memories[1].photos.length === 1, "export has memories, photos and answers");
+
+  // organizer removes a member and their content
+  await call("POST", "/v1/f/memories", { auth: lee, body: { title: "Lee's memory", year: 2020 } });
+  r = await call("POST", `/v1/f/members/${leeId}/remove`, { auth: dana, body: { removeContent: true } });
+  ok(r.status === 200, "organizer removes a member");
+  r = await call("GET", "/v1/f/state", { auth: lee });
+  ok(r.status === 401, "removed member is signed out");
+  r = await call("GET", "/v1/f/memories", { auth: dana });
+  ok(r.data.memories.length === 2, "their content went with them");
+
+  // delete account: everything they added goes
+  r = await call("DELETE", "/v1/f/me", { auth: sam });
+  ok(r.status === 200, "delete account");
+  r = await call("GET", "/v1/f/memories", { auth: dana });
+  ok(r.data.memories.length === 1 && r.data.memories[0].id === mem2, "deleted member's memories are gone");
+  r = await call("GET", `/v1/f/photos/${photo}`, { auth: dana });
+  ok(r.status === 404, "their photos are gone");
+  r = await call("GET", "/v1/f/state", { auth: dana });
+  ok(r.data.members.length === 2, "member list updated");
+
+  // organizer leaves but keeps their memories; the next member becomes organizer
+  await call("POST", "/v1/f/memories", { auth: dana, body: { title: "Dana's keepsake", year: 2001 } });
+  r = await call("DELETE", "/v1/f/me?keep=1", { auth: dana });
+  r = await call("GET", "/v1/f/state", { auth: ruth2 });
+  ok(r.data.me.role === "organizer", "next member becomes organizer");
+  r = await call("GET", "/v1/f/memories", { auth: ruth2 });
+  ok(r.data.memories.some((m) => m.title === "Dana's keepsake"), "kept memories stay in the book");
+  ok(r.status === 200 && (await call("GET", "/v1/f/state", { auth: ruth2 })).data.members.some((m) => m.gone && m.name === "Former member"), "former member shown without a name");
+
+  // last member deletes: the family is gone, and the code with it
+  r = await call("DELETE", "/v1/f/me", { auth: ruth2 });
+  ok(r.data.familyDeleted === true, "last member deleting removes the family");
+  r = await call("POST", "/v1/join", { body: { code: code2, name: "Ghost", agreed: true } });
+  ok(r.status === 404, "invite code of a deleted family is dead");
+
+  // CORS
+  r = await fetch(BASE + "/v1/f/state", { method: "OPTIONS", headers: { origin: "capacitor://localhost", "access-control-request-method": "GET" } });
+  ok(r.status === 204 && r.headers.get("access-control-allow-origin") === "capacitor://localhost", "preflight for the app origin");
+  r = await fetch(BASE + "/health", { headers: { origin: "https://evil.example" } });
+  ok(r.headers.get("access-control-allow-origin") !== "https://evil.example", "other origins not echoed");
+} catch (e) {
+  failed++; console.log("ERROR:", e.message);
+} finally {
+  stop();
+}
+console.log(`${pass} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

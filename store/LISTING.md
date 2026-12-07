@@ -1,0 +1,97 @@
+# Store listing: Family Line
+
+Everything to paste into App Store Connect. Character counts are checked against Apple's limits.
+
+## Basics
+
+1. Bundle id: `app.familyline.memories`
+2. Name (30 max): `Family Line: Memory Book` (24)
+3. Subtitle (30 max): `Family memories, told together` (30)
+4. Primary category: Lifestyle. Secondary: Photo & Video.
+5. Price: Free. No in-app purchases.
+6. Support URL: https://rotok9.github.io/familyline/support.html
+7. Marketing URL: https://rotok9.github.io/familyline/
+8. Privacy Policy URL: https://rotok9.github.io/familyline/privacy.html
+9. License agreement: Apple's standard EULA. The in-app terms are at https://rotok9.github.io/familyline/terms.html
+
+## Promotional text (170 max, 157)
+
+`A private family book everyone writes in. Add a memory, and the people who were there add their side of it. One new question for the whole family every week.`
+
+## Keywords (100 max, 94)
+
+`memory book,photo album,grandparents,stories,journal,legacy,keepsake,private,scrapbook,history`
+
+## Description (4000 max, 1292)
+
+```
+Family Line is a private book of memories that your whole family writes together.
+
+ONE MEMORY, EVERY SIDE OF IT
+Add a photo or a few, the year, and what was happening. Then everyone who was there adds how they remember it. Each person writes in their own ink color, and every side is kept next to the original.
+
+ONE QUESTION A WEEK
+Every Monday the whole family gets the same question. What was the first home you remember? What was the best meal we ever had together? The answers stay in the book, so the stories your parents and grandparents tell are saved in their own words.
+
+A BOOK THAT GOES BACK AS FAR AS YOU DO
+Memories are kept by year, from last weekend back to the oldest photo in the shoebox. If all you remember is the year, the year is enough.
+
+ONLY YOUR FAMILY
+A family book is invite only. No ads, no strangers, no public profiles. Family Line does not ask for an email address, a phone number or your contacts. You join with a nine-letter code from someone in your family.
+
+MADE FOR EVERY GENERATION
+Large, clear type with three text sizes. Works on iPhone and iPad. Nothing in the app depends on sound.
+
+YOUR FAMILY IS IN CHARGE
+Organizers can remove anything from the book. Anyone can report or block, and you can delete your account and everything you added at any time.
+```
+
+## Screenshots (in store/app-store)
+
+1. iPhone 6.9 inch, 1320 x 2868: iphone-1-book, iphone-2-memory, iphone-3-week, iphone-4-your-side, iphone-5-welcome.
+2. iPad 13 inch, 2064 x 2752: ipad-1-book, ipad-2-memory, ipad-3-week, ipad-4-add.
+3. The pictures in them are drawings made for the listing (tools/sample_photos.py), and the Hartwell family is fictional.
+
+## App Review notes (paste into "Notes")
+
+```
+Family Line is a private family book. There is no username or password: an account is created on the device when someone starts or joins a family book, so no demo login is needed.
+
+To review:
+1. Tap "Start a family book", enter any name and book name, tick the agreement box.
+2. Add a memory (title, year, optional photos and story). Open it to add "your side", heart it, edit or remove it.
+3. "This week" shows the weekly question and answers.
+4. "Family" shows the invite code. To see a second member, install on another device (or delete the app and reinstall), choose "Join with an invite code" and enter that code.
+
+User-generated content safeguards (Guideline 1.2):
+- Users must agree to the Terms and family rules (no tolerance for objectionable content or abusive users) before creating or joining.
+- Text is filtered for severe terms before it is posted.
+- Any memory, side, answer or member can be reported (memory > More > Report; "Report" under each side and answer; Family > Options > Report). Reported content is hidden for the reporter at once and held for everyone after a second report or an organizer's report.
+- Any member can be blocked (memory > More > Block, or Family > Options > Block). Blocking hides everything that member adds.
+- Organizers review reports in Family > Reports to review and can remove content and members. The developer also reviews all open reports within 24 hours and removes violating content and accounts.
+- Contact details are on the support page linked from Family > Help and contact.
+
+Account deletion (Guideline 5.1.1(v)): Family > Delete my account. It deletes the account and, by the user's choice, everything they added.
+
+The app does not use email, phone number, contacts, location, tracking or third-party analytics. Notifications are local only (an optional weekly reminder).
+```
+
+## App Privacy answers ("nutrition label")
+
+1. Data collected: yes.
+2. Contact Info > Name: collected, linked to the user, used for App Functionality, not used for tracking.
+3. User Content > Photos or Videos: collected, linked to the user, App Functionality, not tracking.
+4. User Content > Other User Content (stories, answers): collected, linked to the user, App Functionality, not tracking.
+5. Identifiers > User ID (the member id): collected, linked to the user, App Functionality, not tracking.
+6. Nothing else. No tracking.
+
+## Age rating answers
+
+1. User-generated content: yes. Messaging or chat: no. Advertising: no.
+2. Parental controls and age assurance: none.
+3. All content descriptors (violence, sexual content, profanity, gambling, and so on): none.
+4. Answer the rest as "no" or "none". Apple calculates the rating from these.
+
+## Export compliance
+
+The app only uses standard HTTPS. Info.plist already sets ITSAppUsesNonExemptEncryption to false, so App Store Connect should not ask.

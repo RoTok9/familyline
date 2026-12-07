@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+mobile/www/
+mobile/ios/App/App/public/
+mobile/ios/App/App/capacitor.config.json
+mobile/ios/App/App/config.xml
+mobile/ios/DerivedData/
+build/
+*.ipa
+.DS_Store
