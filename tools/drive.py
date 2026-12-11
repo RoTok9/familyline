@@ -46,7 +46,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 440, "height": 956}, device_scale_factor=3, is_mobile=True, has_touch=True)
     pg = ctx.new_page()
-    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "ERR_FAILED" not in m.text else None)  # ERR_FAILED is the offline test below
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(APP); pg.wait_for_selector(".welcome"); pg.wait_for_timeout(400); pg.screenshot(path=str(OUT / "p0-welcome.png"))
     # join through the UI, with the terms box left unticked first
@@ -123,6 +123,8 @@ with sync_playwright() as p:
     pg.wait_for_selector("text=Reopen this board"); assert pg.locator("text=Pin something").count() == 0
     pg.click("text=Back"); pg.wait_for_selector("text=Completed boards (2)"); pg.click("text=Completed boards (2)"); pg.wait_for_selector(".bcard"); shot(pg, "p8-boards-done.png")
     pg.click("text=Snow days on Alder Street"); pg.wait_for_selector("text=Reopen this board"); pg.click("text=Reopen this board"); pg.wait_for_selector("text=Pin something")
+    pg.route("**/v1/**", lambda r: r.abort()); pg.click(".tabs >> text=This week"); pg.wait_for_selector(".problem"); assert pg.locator("button:has-text('Try again')").count() == 1
+    pg.wait_for_timeout(300); pg.screenshot(path=str(OUT / "p9-offline.png")); pg.unroute("**/v1/**"); pg.click("button:has-text('Try again')"); pg.wait_for_selector(".ask h2")
     pg.click(".tabs >> text=Family"); pg.wait_for_selector(".people")
     pg.click("text=Largest"); pg.click(".tabs >> text=Book"); pg.wait_for_selector(".print"); shot(pg, "p5-book-largest.png")
     pg.click(".tabs >> text=Family"); pg.click("text=Standard")
@@ -144,6 +146,15 @@ with sync_playwright() as p:
     pg.click("text=Review now"); pg.wait_for_selector("text=Keep it"); shot(pg, "t5-reports.png"); pg.click("text=Keep it"); pg.wait_for_selector("text=Nothing to review")
     pg.click(".rail >> text=Add a memory"); pg.wait_for_selector("#title"); shot(pg, "t6-compose.png")
     ctx.close()
+    for name, size in (("air-portrait", {"width": 820, "height": 1180}), ("air-landscape", {"width": 1180, "height": 820})):
+        ctx = b.new_context(viewport=size, device_scale_factor=2, has_touch=True)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", ellen); pg.goto(APP)
+        pg.wait_for_selector(".print"); shot(pg, f"t8-{name}-book.png")
+        pg.click(".rail button.nav:has-text(\"Boards\")"); pg.wait_for_selector(".bcard"); pg.click("text=Ruth's kitchen, through the years"); pg.wait_for_selector(".pins .pin"); shot(pg, f"t8-{name}-board.png")
+        pg.click("text=Pin something"); pg.wait_for_selector("#pinCaption"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / f"t8-{name}-sheet.png"))
+        wide = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"); assert not wide, name + " scrolls sideways"
+        ctx.close()
     # delete account from the phone (Sam), keeping nothing
     ctx = b.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2, is_mobile=True)
     pg = ctx.new_page(); pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", sam); pg.goto(APP)

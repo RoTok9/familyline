@@ -23,6 +23,8 @@ workflows:
       tag_patterns:
         - pattern: 'ios-*'
     scripts:
+      - name: Preflight (nothing unfinished, server and website live)
+        script: python3 tools/preflight.py --live
       - name: Server tests
         script: cd server && npm ci && npm test
       - name: Install

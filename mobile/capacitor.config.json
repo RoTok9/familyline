@@ -3,8 +3,17 @@
   "appName": "Family Line",
   "webDir": "www",
   "backgroundColor": "#1E4B3C",
-  "ios": { "contentInset": "never", "backgroundColor": "#1E4B3C" },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1E4B3C"
+  },
   "plugins": {
-    "LocalNotifications": { "iconColor": "#1E4B3C" }
+    "LocalNotifications": {
+      "iconColor": "#1E4B3C"
+    },
+    "Keyboard": {
+      "resize": "native",
+      "resizeOnFullScreen": true
+    }
   }
 }

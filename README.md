@@ -28,6 +28,12 @@ There is no email and no password. Starting or joining a family book creates a m
 7. In App Store Connect, create the app with bundle id `app.familyline.memories` and fill it in from `store/LISTING.md`.
 8. Push a tag such as `ios-1.0.0-1`. Codemagic builds and uploads. Choose the build in App Store Connect and submit.
 
+## Before every build
+
+`python3 tools/preflight.py --live` checks for what App Completeness rejections are made of: placeholders, buttons with no action, missing pages, missing permission text, wrong asset sizes, and a server or website that is not up. Codemagic runs it first and stops the build if anything fails.
+
+`python3 tools/seed_demo.py https://familyline.tokarskirj.workers.dev` creates the sample family App Review can join. Paste the invite code it prints into the review notes in `store/LISTING.md`.
+
 ## After launch
 
 Apple expects reports about content to be handled within 24 hours. Open reports across all families: `GET /admin/reports` with the header `x-admin-key`. Each family's organizers can also review reports inside the app.

@@ -63,7 +63,9 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 ```
 Family Line is a private family book. There is no username or password: an account is created on the device when someone starts or joins a family book, so no demo login is needed.
 
-To review:
+A sample family with memories, boards and answers is ready to look through: tap "Join with an invite code", enter DEMO-CODE (paste the invite code printed by tools/seed_demo.py), type any name and tick the agreement box.
+
+To review from scratch:
 1. Tap "Start a family book", enter any name and book name, tick the agreement box.
 2. Add a memory (title, year, optional photos and story). Open it to add "your side", heart it, edit or remove it.
 3. "Boards" holds bulletin boards: start one, pin photos or notes to it, mark it complete to move it to Completed boards.

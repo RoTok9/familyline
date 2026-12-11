@@ -326,7 +326,7 @@
       (b.done ? "<span>Completed " + ago(b.doneAt) + "</span>" : "") + "</div></button>";
   }
   function viewBoards() {
-    if (!S.boards) return frame(S.err ? problem(S.err) : '<p class="busy">Getting the boards</p>', { title: "Boards" });
+    if (!S.boards) return frame(S.err ? problem(S.err) + '<p style="margin-top:1rem"><button class="btn" data-act="retry">Try again</button></p>' : '<p class="busy">Getting the boards</p>', { title: "Boards" });
     const start = '<button class="btn sun" data-act="board-new">' + ICON.plus + "Start a board</button>";
     const done = S.boards.done.length ? '<p style="margin-top:1.6rem"><button class="link" data-act="boards-done">Completed boards (' + S.boards.done.length + ")</button></p>" : "";
     if (!S.boards.open.length) {
@@ -390,7 +390,7 @@
   // ------------------------------------------------------------ this week
   function viewWeek() {
     const w = S.week;
-    if (!w) return frame(S.err ? problem(S.err) : '<p class="busy">Getting this week\'s question</p>', { title: "This week" });
+    if (!w) return frame(S.err ? problem(S.err) + '<p style="margin-top:1rem"><button class="btn" data-act="retry">Try again</button></p>' : '<p class="busy">Getting this week\'s question</p>', { title: "This week" });
     const mineA = w.answers.find((a) => a.authorId === S.st.me.id);
     const answers = w.answers.map((a) => '<div class="side" data-ink="' + member(a.authorId).ink + '">' + who(a.authorId) + "<p>" + esc(a.body) + '</p><div class="foot"><span class="hint">' + ago(a.created) + "</span>" +
       (a.authorId === S.st.me.id || isOrganizer() ? '<button class="link" data-act="answer-remove" data-id="' + a.id + '">Remove</button>' : "") + (a.authorId !== S.st.me.id ? '<button class="link" data-act="report" data-kind="answer" data-id="' + a.id + '">Report</button>' : "") + "</div></div>").join("");
@@ -431,7 +431,7 @@
 
   // ------------------------------------------------------------ family
   function viewFamily() {
-    if (!S.st) return frame('<p class="busy">Finding your family</p>');
+    if (!S.st) return frame(S.err ? problem(S.err) + '<p style="margin-top:1rem"><button class="btn" data-act="retry">Try again</button></p>' : '<p class="busy">Finding your family</p>');
     const st = S.st, org = isOrganizer();
     const people = st.members.filter((m) => !m.gone).map((m) => '<li data-ink="' + m.ink + '"><span class="seat">' + esc(m.name.slice(0, 1).toUpperCase()) + '</span><span class="n">' + esc(m.name) + (m.id === st.me.id ? " (you)" : "") + "<small>" + (m.role === "organizer" ? "Organizer" : "Member") + (st.blocked.includes(m.id) ? ", blocked by you" : "") + "</small></span>" +
       (m.id !== st.me.id ? '<button class="btn small quiet" data-act="member" data-id="' + m.id + '">Options</button>' : "") + "</li>").join("");
@@ -498,7 +498,7 @@
     pre(el) { go(() => { S.pre = el.dataset.to; }); },
     open(el) { const url = LT.site + "/" + el.dataset.url; if (native && Plug.Browser) Plug.Browser.open({ url }); else window.open(url, "_blank"); },
     close() { closeSheet(); },
-    retry() { refresh(); },
+    retry() { S.err = ""; render(); refresh(); if (S.tab === "week") loadWeek(); if (S.tab === "boards") loadBoards(); },
     async create() {
       const name = val("name"), familyName = val("familyName"), agreed = $("#agree").checked;
       if (!name || !familyName) { S.err = "Add your name and a name for the book."; return render(); }

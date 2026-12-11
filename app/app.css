@@ -37,7 +37,8 @@ html[data-size="largest"] { font-size: 24px; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--body); line-height: 1.5; overscroll-behavior-y: none; }
 h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+img { -webkit-touch-callout: none; -webkit-user-drag: none; }
 :focus-visible { outline: 3px solid var(--stamp); outline-offset: 2px; }
 [hidden] { display: none !important; }
 /* the status bar always sits on green, on a phone and beside the rail on a tablet */
@@ -63,7 +64,7 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
   .frame.has-rail { flex-direction: row; }
   .frame.has-rail .top { display: none; }
   .frame.has-rail .tabs, .frame.has-rail .add-fab { display: none; }
-  .rail { display: flex; flex-direction: column; gap: 0.4rem; width: 17rem; flex: none; background: var(--spruce); color: #fff; padding: calc(var(--top) + 1.5rem) 1.1rem 1.5rem; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; }
+  .rail { display: flex; flex-direction: column; gap: 0.4rem; width: min(17rem, 31vw); flex: none; background: var(--spruce); color: #fff; padding: calc(var(--top) + 1.5rem) 1.1rem 1.5rem; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; }
   .rail .name { font-family: var(--display); font-size: 1.6rem; line-height: 1.15; margin-bottom: 1.1rem; overflow-wrap: anywhere; }
   .rail button.nav { background: transparent; border: 0; color: #fff; text-align: left; padding: 0.7rem 0.8rem; border-radius: 0.7rem; font-weight: 600; min-height: 3rem; display: flex; align-items: center; gap: 0.7rem; }
   .rail button.nav svg { width: 1.4rem; height: 1.4rem; flex: none; }
@@ -75,6 +76,13 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
   .frame.has-rail .main { max-width: none; padding: calc(var(--top) + 2rem) 2.2rem 3rem; }
   .frame.has-rail .main > .narrow { max-width: 44rem; }
   .rail-back { display: block; }
+  .rail .btn { padding: 0.6rem 0.7rem; }
+  /* beside the rail the page is narrower than the screen, so pins step up later */
+  .frame.has-rail .pins { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 1000px) { .frame.has-rail .pins { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1400px) { .frame.has-rail .pins { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 820px) {
 }
 
 /* ---------- buttons and fields */
