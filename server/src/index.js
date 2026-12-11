@@ -7,8 +7,9 @@ import { weekKey, questionFor, weekIndex } from "./questions.js";
 const ALLOWED_ORIGINS = ["capacitor://localhost", "ionic://localhost", "http://localhost", "http://localhost:8788", "http://127.0.0.1:8788"];
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const INKS = ["spruce", "plum", "ocean", "rust", "gold", "berry", "slate", "moss"];
-const LIMITS = { name: 40, family: 60, title: 120, story: 8000, side: 4000, answer: 4000, note: 500, photosPerMemory: 8, photoBytes: 1700000, thumbBytes: 160000, photosPerFamily: 3000, members: 60, writesPerHour: 240 };
+const LIMITS = { name: 40, family: 60, title: 120, story: 8000, side: 4000, answer: 4000, note: 500, board: 80, caption: 300, pinsPerBoard: 300, boards: 500, photosPerMemory: 8, photoBytes: 1700000, thumbBytes: 160000, photosPerFamily: 12000, members: 500, joinsPerHour: 30, photosPerMinute: 10, writesPerHour: 240 };
 // Severe terms only. A family writing "damn" in a story is fine. Extend with the BLOCKLIST variable.
+const TABLES = { memory: "memories", side: "sides", answer: "answers", member: "members", board: "boards", pin: "pins" };
 const DEFAULT_BLOCKLIST = ["porn", "pornography", "xxx", "nudes", "rape", "raping", "molest", "kill yourself", "kys"];
 
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...extra } });
@@ -17,6 +18,7 @@ const now = () => Date.now();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const randHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const shaBytes = async (u8) => hex(await crypto.subtle.digest("SHA-256", u8));
 function randCode(n = 9) {
   const a = crypto.getRandomValues(new Uint8Array(n));
   return [...a].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
@@ -27,7 +29,7 @@ const text = (v, max) => String(v == null ? "" : v).replace(/\u0000/g, "").trim(
 function cors(req) {
   const o = req.headers.get("origin");
   const allow = o && ALLOWED_ORIGINS.includes(o) ? o : "capacitor://localhost";
-  return { "access-control-allow-origin": allow, "vary": "origin", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "authorization,content-type,x-photo-w,x-photo-h,x-thumb-bytes", "access-control-max-age": "86400" };
+  return { "access-control-allow-origin": allow, "vary": "origin", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "authorization,content-type,x-photo-w,x-photo-h,x-thumb-bytes,x-caption,x-sha256", "access-control-max-age": "86400" };
 }
 function withCors(res, req) {
   const h = new Headers(res.headers);
@@ -89,7 +91,7 @@ async function route(req, env) {
     if (!/^[0-9a-f]{32}$/.test(fid || "") || !mid || !tok) return fail(401, "auth", "Sign in again.");
     if (p.slice(5).startsWith("/_")) return fail(404, "missing", "Not found.");
     const headers = { "x-member": mid, "x-token": tok, "x-family": fid };
-    for (const h of ["content-type", "x-photo-w", "x-photo-h", "x-thumb-bytes"]) if (req.headers.get(h)) headers[h] = req.headers.get(h);
+    for (const h of ["content-type", "x-photo-w", "x-photo-h", "x-thumb-bytes", "x-caption", "x-sha256"]) if (req.headers.get(h)) headers[h] = req.headers.get(h);
     const body = req.method === "GET" || req.method === "DELETE" ? undefined : await req.arrayBuffer();
     if (body && body.byteLength > LIMITS.photoBytes + LIMITS.thumbBytes + 1000) return fail(413, "large", "That photo is too large.");
     const r = await family(fid).fetch(new Request("https://do" + p.slice(5) + url.search, { method: req.method, headers: { "x-blocklist": JSON.stringify(blocklist), ...headers }, body }));
@@ -103,7 +105,7 @@ async function route(req, env) {
     const key = req.headers.get("x-admin-key") || "";
     if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return fail(404, "missing", "Not found.");
     if (p === "/admin/reports") return dir.fetch(inner("/reports", "GET"));
-    const m = p.match(/^\/admin\/family\/([0-9a-f]{32})\/(reports|resolve)$/);
+    const m = p.match(/^\/admin\/family\/([0-9a-f]{32})\/(reports|resolve|verify)$/);
     if (m) {
       const r = await family(m[1]).fetch(new Request("https://do/_admin-" + m[2], { method: req.method, body: req.method === "POST" ? await req.text() : undefined, headers: { "x-admin": "1" } }));
       const todo = r.headers.get("x-directory");
@@ -166,7 +168,7 @@ export class Family extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS members(id TEXT PRIMARY KEY, name TEXT, ink TEXT, role TEXT, tokenHash TEXT, joined INTEGER, gone INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, authorId TEXT, title TEXT, year INTEGER, month INTEGER, day INTEGER, story TEXT, created INTEGER, edited INTEGER, held INTEGER DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, memoryId TEXT, authorId TEXT, ord INTEGER, w INTEGER, h INTEGER, bytes BLOB, thumb BLOB);
+      CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, memoryId TEXT, authorId TEXT, ord INTEGER, w INTEGER, h INTEGER, bytes BLOB, thumb BLOB, sha TEXT);
       CREATE TABLE IF NOT EXISTS sides(id TEXT PRIMARY KEY, memoryId TEXT, authorId TEXT, body TEXT, created INTEGER, held INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS hearts(memoryId TEXT, memberId TEXT, PRIMARY KEY(memoryId, memberId));
       CREATE TABLE IF NOT EXISTS answers(id TEXT PRIMARY KEY, week TEXT, authorId TEXT, body TEXT, created INTEGER, held INTEGER DEFAULT 0);
@@ -174,9 +176,14 @@ export class Family extends DurableObject {
       CREATE TABLE IF NOT EXISTS blocks(memberId TEXT, blockedId TEXT, PRIMARY KEY(memberId, blockedId));
       CREATE TABLE IF NOT EXISTS hidden(memberId TEXT, kind TEXT, targetId TEXT, PRIMARY KEY(memberId, kind, targetId));
       CREATE TABLE IF NOT EXISTS writes(memberId TEXT, ts INTEGER);
+      CREATE TABLE IF NOT EXISTS uploads(memberId TEXT, ts INTEGER);
       CREATE INDEX IF NOT EXISTS photos_memory ON photos(memoryId, ord);
       CREATE INDEX IF NOT EXISTS sides_memory ON sides(memoryId, created);
-      CREATE INDEX IF NOT EXISTS answers_week ON answers(week, created);`);
+      CREATE INDEX IF NOT EXISTS answers_week ON answers(week, created);
+      CREATE TABLE IF NOT EXISTS boards(id TEXT PRIMARY KEY, authorId TEXT, title TEXT, created INTEGER, doneAt INTEGER, doneBy TEXT, held INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS pins(id TEXT PRIMARY KEY, boardId TEXT, authorId TEXT, caption TEXT, w INTEGER, h INTEGER, bytes BLOB, thumb BLOB, created INTEGER, held INTEGER DEFAULT 0, sha TEXT);
+      CREATE TABLE IF NOT EXISTS pinhearts(pinId TEXT, memberId TEXT, PRIMARY KEY(pinId, memberId));
+      CREATE INDEX IF NOT EXISTS pins_board ON pins(boardId, created);`);
   }
   q(s, ...a) { return this.sql.exec(s, ...a).toArray(); }
   one(s, ...a) { return this.q(s, ...a)[0]; }
@@ -210,6 +217,14 @@ export class Family extends DurableObject {
     this.sql.exec("DELETE FROM writes WHERE ts < ?", since);
     if (this.one("SELECT COUNT(*) c FROM writes WHERE memberId=?", me.id).c >= LIMITS.writesPerHour) return true;
     this.sql.exec("INSERT INTO writes VALUES(?,?)", me.id, now());
+    return false;
+  }
+  limit(key, envName) { const v = Number(this.env && this.env[envName]); return v > 0 ? v : LIMITS[key]; }
+  // Photos per person per minute, across memories and boards.
+  tooManyPhotos(me) {
+    this.sql.exec("DELETE FROM uploads WHERE ts < ?", now() - 60000);
+    if (this.one("SELECT COUNT(*) c FROM uploads WHERE memberId=?", me.id).c >= this.limit("photosPerMinute", "PHOTOS_PER_MINUTE")) return true;
+    this.sql.exec("INSERT INTO uploads VALUES(?,?)", me.id, now());
     return false;
   }
   memoryCard(me, m) {
@@ -246,6 +261,8 @@ export class Family extends DurableObject {
       if (!name) return fail(400, "missing", "Add your name so your family knows who you are.");
       if (this.objectionable(name)) return fail(400, "words", "Choose a different name.");
       if (this.one("SELECT COUNT(*) c FROM members WHERE gone=0").c >= LIMITS.members) return fail(400, "full", "This family book is full.");
+      // A code that gets posted somewhere public cannot flood the book: only so many people can join in an hour.
+      if (this.one("SELECT COUNT(*) c FROM members WHERE joined > ?", now() - 3600000).c >= this.limit("joinsPerHour", "JOINS_PER_HOUR")) return fail(429, "slow", "A lot of people joined this family book in the last hour. Try again later, or ask an organizer for a new invite.");
       return json(this.creds(await this.addMember(name, "member")));
     }
     if (p === "/_signin" && M === "POST") {
@@ -316,12 +333,15 @@ export class Family extends DurableObject {
         if (this.one("SELECT COUNT(*) c FROM photos WHERE memoryId=?", m.id).c >= LIMITS.photosPerMemory) return fail(400, "full", "A memory holds up to " + LIMITS.photosPerMemory + " photos.");
         if (this.one("SELECT COUNT(*) c FROM photos").c >= LIMITS.photosPerFamily) return fail(400, "full", "This family book has reached its photo limit.");
         const buf = new Uint8Array(await req.arrayBuffer());
+        const bad = await this.notIntact(req, buf);
+        if (bad) return bad;
         const tn = Number(req.headers.get("x-thumb-bytes")) || 0;
         const thumb = buf.slice(0, tn), full = buf.slice(tn);
         const isJpeg = (a) => a.length > 3 && a[0] === 0xff && a[1] === 0xd8 && a[2] === 0xff;
         if (!isJpeg(thumb) || !isJpeg(full) || thumb.length > LIMITS.thumbBytes || full.length > LIMITS.photoBytes) return fail(400, "photo", "That photo could not be saved. Try a different one.");
+        if (this.tooManyPhotos(me)) return fail(429, "slow", "That is a lot of photos at once. Wait a minute, then add the rest.");
         const id = randHex(8), ord = (this.one("SELECT MAX(ord) o FROM photos WHERE memoryId=?", m.id).o ?? -1) + 1;
-        this.sql.exec("INSERT INTO photos VALUES(?,?,?,?,?,?,?,?)", id, m.id, me.id, ord, Number(req.headers.get("x-photo-w")) || 0, Number(req.headers.get("x-photo-h")) || 0, full.buffer, thumb.buffer);
+        this.sql.exec("INSERT INTO photos VALUES(?,?,?,?,?,?,?,?,?)", id, m.id, me.id, ord, Number(req.headers.get("x-photo-w")) || 0, Number(req.headers.get("x-photo-h")) || 0, full.buffer, thumb.buffer, await shaBytes(full));
         return out({ id, ord });
       }
       if (seg[2] === "sides" && M === "POST") {
@@ -362,6 +382,108 @@ export class Family extends DurableObject {
       return out({ ok: true });
     }
 
+    // ---- bulletin boards: anyone starts one, everyone pins to it, and marking it complete moves it to the archive
+    if (p === "/boards" && M === "GET") {
+      const all = this.q("SELECT * FROM boards").filter((b) => this.visible(me, "board", b)).map((b) => this.boardCard(me, b));
+      return out({ open: all.filter((b) => !b.done).sort((a, b) => b.active - a.active), done: all.filter((b) => b.done).sort((a, b) => b.doneAt - a.doneAt) });
+    }
+    if (p === "/boards" && M === "POST") {
+      const b = await body(), title = text(b.title, LIMITS.board);
+      if (!title) return fail(400, "missing", "Give the board a title.");
+      if (this.objectionable(title)) return fail(400, "words", "Some of that wording is not allowed here. Change it and try again.");
+      if (this.one("SELECT COUNT(*) c FROM boards").c >= LIMITS.boards) return fail(400, "full", "This family book has reached its limit of boards.");
+      const id = randHex(8);
+      this.sql.exec("INSERT INTO boards VALUES(?,?,?,?,NULL,NULL,0)", id, me.id, title, now());
+      return out(this.boardCard(me, this.one("SELECT * FROM boards WHERE id=?", id)));
+    }
+    if (seg[0] === "boards" && seg[1]) {
+      const bd = this.one("SELECT * FROM boards WHERE id=?", seg[1]);
+      if (!this.visible(me, "board", bd)) return fail(404, "missing", "That board is not here anymore.");
+      const mine = bd.authorId === me.id;
+      if (!seg[2] && M === "GET") return out({ ...this.boardCard(me, bd), pinList: this.pinsOf(me, bd.id) });
+      if (!seg[2] && M === "PUT") {
+        if (!mine) return fail(403, "owner", "Only the person who started this board can rename it.");
+        const title = text((await body()).title, LIMITS.board);
+        if (!title || this.objectionable(title)) return fail(400, "words", "Choose a different title for the board.");
+        this.sql.exec("UPDATE boards SET title=? WHERE id=?", title, bd.id);
+        return out({ ok: true });
+      }
+      if (!seg[2] && M === "DELETE") {
+        if (!mine && !organizer) return fail(403, "owner", "Only the person who started this board, or an organizer, can remove it.");
+        this.dropBoard(bd.id);
+        return out({ ok: true });
+      }
+      if (seg[2] === "done" && M === "POST") {
+        if (!bd.doneAt) this.sql.exec("UPDATE boards SET doneAt=?, doneBy=? WHERE id=?", now(), me.id, bd.id);
+        return out({ ok: true });
+      }
+      if (seg[2] === "reopen" && M === "POST") {
+        if (!mine && !organizer) return fail(403, "owner", "Only the person who started this board, or an organizer, can reopen it.");
+        this.sql.exec("UPDATE boards SET doneAt=NULL, doneBy=NULL WHERE id=?", bd.id);
+        return out({ ok: true });
+      }
+      if (seg[2] === "pins" && M === "POST") {
+        if (bd.doneAt) return fail(400, "done", "This board is complete. It has to be reopened before anything new is pinned.");
+        if (this.one("SELECT COUNT(*) c FROM pins WHERE boardId=?", bd.id).c >= LIMITS.pinsPerBoard) return fail(400, "full", "This board is full. Mark it complete and start a new one.");
+        const isPhoto = (req.headers.get("content-type") || "").includes("octet-stream");
+        let caption, full = null, thumb = null;
+        if (isPhoto) {
+          if (this.one("SELECT COUNT(*) c FROM photos").c + this.one("SELECT COUNT(*) c FROM pins WHERE bytes IS NOT NULL").c >= LIMITS.photosPerFamily) return fail(400, "full", "This family book has reached its photo limit.");
+          const buf = new Uint8Array(await req.arrayBuffer());
+          const bad = await this.notIntact(req, buf);
+          if (bad) return bad;
+          const tn = Number(req.headers.get("x-thumb-bytes")) || 0;
+          thumb = buf.slice(0, tn); full = buf.slice(tn);
+          const isJpeg = (a) => a.length > 3 && a[0] === 0xff && a[1] === 0xd8 && a[2] === 0xff;
+          if (!isJpeg(thumb) || !isJpeg(full) || thumb.length > LIMITS.thumbBytes || full.length > LIMITS.photoBytes) return fail(400, "photo", "That photo could not be saved. Try a different one.");
+          try { caption = text(decodeURIComponent(req.headers.get("x-caption") || ""), LIMITS.caption); } catch (e) { caption = ""; }
+          if (this.objectionable(caption)) return fail(400, "words", "Some of that wording is not allowed here. Change it and try again.");
+          if (this.tooManyPhotos(me)) return fail(429, "slow", "That is a lot of photos at once. Wait a minute, then add the rest.");
+        } else caption = text((await body()).caption, LIMITS.caption);
+        if (!isPhoto && !caption) return fail(400, "missing", "Choose a photo or write a note to pin.");
+        if (this.objectionable(caption)) return fail(400, "words", "Some of that wording is not allowed here. Change it and try again.");
+        const id = randHex(8);
+        this.sql.exec("INSERT INTO pins VALUES(?,?,?,?,?,?,?,?,?,0,?)", id, bd.id, me.id, caption, Number(req.headers.get("x-photo-w")) || 0, Number(req.headers.get("x-photo-h")) || 0, full ? full.buffer : null, thumb ? thumb.buffer : null, now(), full ? await shaBytes(full) : null);
+        return out({ id });
+      }
+    }
+    if (seg[0] === "pins" && seg[1]) {
+      const pin = this.pinRow(seg[1]);
+      const bd = pin && this.one("SELECT * FROM boards WHERE id=?", pin.boardId);
+      if (!pin || !this.visible(me, "board", bd) || !this.visible(me, "pin", pin)) return fail(404, "missing", "That pin is not on the board anymore.");
+      if (seg[2] === "photo" && M === "GET") {
+        const col = url.searchParams.get("size") === "thumb" ? "thumb" : "bytes";
+        const row = this.one("SELECT " + col + " b FROM pins WHERE id=?", pin.id);
+        if (!row.b) return fail(404, "missing", "That pin has no photo.");
+        return new Response(row.b, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
+      }
+      if (seg[2] === "heart" && M === "POST") {
+        const has = this.one("SELECT 1 x FROM pinhearts WHERE pinId=? AND memberId=?", pin.id, me.id);
+        if (has) this.sql.exec("DELETE FROM pinhearts WHERE pinId=? AND memberId=?", pin.id, me.id);
+        else this.sql.exec("INSERT INTO pinhearts VALUES(?,?)", pin.id, me.id);
+        return out({ hearted: !has, hearts: this.one("SELECT COUNT(*) c FROM pinhearts WHERE pinId=?", pin.id).c });
+      }
+      if (!seg[2] && M === "DELETE") {
+        if (pin.authorId !== me.id && !organizer) return fail(403, "owner", "Only the person who pinned this, or an organizer, can take it down.");
+        this.sql.exec("DELETE FROM pins WHERE id=?", pin.id); this.sweepHearts();
+        return out({ ok: true });
+      }
+    }
+
+    // ---- family favorites: the most-hearted picture of the week, month and year (or of the one before, until this one has a winner)
+    if (p === "/favorites" && M === "GET") {
+      const t = now(), d = new Date(t), y = d.getUTCFullYear(), mo = d.getUTCMonth(), DAY = 86400000;
+      const w0 = Date.UTC(y, mo, d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+      const spans = { week: [w0, w0 - 7 * DAY], month: [Date.UTC(y, mo, 1), Date.UTC(y, mo - 1, 1)], year: [Date.UTC(y, 0, 1), Date.UTC(y - 1, 0, 1)] };
+      const res = {};
+      for (const k of Object.keys(spans)) {
+        const cur = this.favoriteBetween(me, spans[k][0], t + 1);
+        const prev = cur ? null : this.favoriteBetween(me, spans[k][1], spans[k][0]);
+        res[k] = cur ? { when: "this", item: cur } : prev ? { when: "last", item: prev } : null;
+      }
+      return out(res);
+    }
+
     // ---- weekly question
     if (p === "/question" && M === "GET") {
       const week = /^\d{4}-W\d{2}$/.test(url.searchParams.get("week") || "") ? url.searchParams.get("week") : weekKey();
@@ -393,9 +515,9 @@ export class Family extends DurableObject {
     // ---- safety: report, hide, block
     if (p === "/report" && M === "POST") {
       const b = await body();
-      const kind = ["memory", "side", "answer", "member"].includes(b.kind) ? b.kind : null;
-      const table = { memory: "memories", side: "sides", answer: "answers", member: "members" }[kind];
-      const target = kind && this.one("SELECT * FROM " + table + " WHERE id=?", String(b.targetId));
+      const kind = ["memory", "side", "answer", "member", "board", "pin"].includes(b.kind) ? b.kind : null;
+      const table = TABLES[kind];
+      const target = kind && this.rowOf(kind, String(b.targetId));
       if (!target) return fail(400, "missing", "That item is no longer here.");
       const id = randHex(8);
       this.sql.exec("INSERT INTO reports VALUES(?,?,?,?,?,?,?,1,NULL)", id, me.id, kind, target.id, text(b.reason, 60) || "other", text(b.note, LIMITS.note), now());
@@ -464,12 +586,7 @@ export class Family extends DurableObject {
       if (!t || t.id === me.id) return fail(400, "missing", "Choose another family member.");
       if (seg[2] === "remove") {
         const b = await body();
-        if (b.removeContent) {
-          for (const m of this.q("SELECT id FROM memories WHERE authorId=?", t.id)) this.dropMemory(m.id);
-          this.sql.exec("DELETE FROM photos WHERE authorId=?", t.id);
-          this.sql.exec("DELETE FROM sides WHERE authorId=?", t.id);
-          this.sql.exec("DELETE FROM answers WHERE authorId=?", t.id);
-        }
+        if (b.removeContent) this.dropEverythingBy(t.id);
         this.sql.exec("UPDATE members SET gone=1, tokenHash='' WHERE id=?", t.id);
         return out({ ok: true });
       }
@@ -482,22 +599,20 @@ export class Family extends DurableObject {
         family: this.meta("name"), exported: new Date().toISOString(),
         memories: this.q("SELECT * FROM memories ORDER BY year, month, day").filter((m) => this.visible(me, "memory", m)).map((m) => ({ title: m.title, year: m.year, month: m.month, day: m.day, story: m.story, addedBy: name(m.authorId), photos: this.q("SELECT id FROM photos WHERE memoryId=? ORDER BY ord", m.id).map((x) => x.id),
           sides: this.q("SELECT * FROM sides WHERE memoryId=? ORDER BY created", m.id).filter((s) => this.visible(me, "side", s)).map((s) => ({ by: name(s.authorId), text: s.body })) })),
+        boards: this.q("SELECT * FROM boards ORDER BY created").filter((b) => this.visible(me, "board", b)).map((b) => ({ title: b.title, startedBy: name(b.authorId), completed: b.doneAt ? new Date(b.doneAt).toISOString() : null, pins: this.pinsOf(me, b.id).map((x) => ({ by: name(x.authorId), caption: x.caption, photo: x.hasPhoto ? x.id : null })) })),
         questions: this.q("SELECT * FROM answers ORDER BY week, created").filter((a) => this.visible(me, "answer", a)).map((a) => ({ week: a.week, question: questionFor(a.week, seed), by: name(a.authorId), answer: a.body }))
       });
     }
     if (p === "/me" && M === "DELETE") {
       // Deleting the account removes the profile and, unless the member asks to leave it, everything they added.
       const keep = url.searchParams.get("keep") === "1";
-      if (!keep) {
-        for (const m of this.q("SELECT id FROM memories WHERE authorId=?", me.id)) this.dropMemory(m.id);
-        this.sql.exec("DELETE FROM photos WHERE authorId=?", me.id);
-        this.sql.exec("DELETE FROM sides WHERE authorId=?", me.id);
-        this.sql.exec("DELETE FROM answers WHERE authorId=?", me.id);
-      }
+      if (!keep) this.dropEverythingBy(me.id);
       this.sql.exec("DELETE FROM hearts WHERE memberId=?", me.id);
+      this.sql.exec("DELETE FROM pinhearts WHERE memberId=?", me.id);
       this.sql.exec("DELETE FROM blocks WHERE memberId=? OR blockedId=?", me.id, me.id);
       this.sql.exec("DELETE FROM hidden WHERE memberId=?", me.id);
       this.sql.exec("DELETE FROM writes WHERE memberId=?", me.id);
+      this.sql.exec("DELETE FROM uploads WHERE memberId=?", me.id);
       this.sql.exec("UPDATE reports SET reporterId='' WHERE reporterId=?", me.id);
       if (keep) this.sql.exec("UPDATE members SET gone=1, name='', tokenHash='' WHERE id=?", me.id);
       else this.sql.exec("DELETE FROM members WHERE id=?", me.id);
@@ -525,6 +640,66 @@ export class Family extends DurableObject {
     if (this.objectionable(title + " " + story)) return { error: "Some of that wording is not allowed here. Change it and try again." };
     return { title, story, year, month, day };
   }
+  rowOf(kind, id) {
+    if (kind === "pin") return this.pinRow(id);
+    return TABLES[kind] ? this.one("SELECT * FROM " + TABLES[kind] + " WHERE id=?", id) : null;
+  }
+  pinRow(id) { return this.one("SELECT id, boardId, authorId, caption, w, h, created, held, (bytes IS NOT NULL) hasPhoto FROM pins WHERE id=?", id); }
+  pinsOf(me, boardId) {
+    return this.q("SELECT id, boardId, authorId, caption, w, h, created, held, (bytes IS NOT NULL) hasPhoto FROM pins WHERE boardId=? ORDER BY created", boardId)
+      .filter((x) => this.visible(me, "pin", x)).map((x) => ({ id: x.id, authorId: x.authorId, caption: x.caption, w: x.w, h: x.h, created: x.created, held: !!x.held, hasPhoto: !!x.hasPhoto,
+        hearts: this.one("SELECT COUNT(*) c FROM pinhearts WHERE pinId=?", x.id).c, hearted: !!this.one("SELECT 1 x FROM pinhearts WHERE pinId=? AND memberId=?", x.id, me.id) }));
+  }
+  boardCard(me, b) {
+    const pins = this.pinsOf(me, b.id);
+    return { id: b.id, authorId: b.authorId, title: b.title, created: b.created, done: !!b.doneAt, doneAt: b.doneAt, doneBy: b.doneBy, held: !!b.held, pins: pins.length,
+      preview: pins.filter((x) => x.hasPhoto).slice(-3).reverse().map((x) => x.id), authors: [...new Set(pins.map((x) => x.authorId))], active: pins.length ? pins[pins.length - 1].created : b.created };
+  }
+  dropBoard(id) { this.sql.exec("DELETE FROM pins WHERE boardId=?", id); this.sql.exec("DELETE FROM boards WHERE id=?", id); this.sweepHearts(); }
+  sweepHearts() { this.sql.exec("DELETE FROM pinhearts WHERE pinId NOT IN (SELECT id FROM pins)"); }
+  // The body must match the checksum the phone computed before sending, or nothing is saved.
+  async notIntact(req, buf) {
+    const want = (req.headers.get("x-sha256") || "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(want) || want !== (await shaBytes(buf))) return fail(400, "intact", "The photo did not arrive in one piece. Nothing was saved. Try again.");
+    return null;
+  }
+  // Recomputes every stored photo's checksum. Used by the developer check to prove nothing has changed since upload.
+  async verifyAll() {
+    const bad = []; let checked = 0;
+    for (const [table, kind] of [["photos", "photo"], ["pins", "pin"]]) {
+      for (const r of this.q("SELECT id FROM " + table + " WHERE bytes IS NOT NULL")) {
+        const row = this.one("SELECT bytes b, sha FROM " + table + " WHERE id=?", r.id);
+        checked++;
+        if (!row.sha || row.sha !== (await shaBytes(new Uint8Array(row.b)))) bad.push({ kind, id: r.id });
+      }
+    }
+    return { checked, bad };
+  }
+  // The family's most-hearted picture in a stretch of time: a memory's first photo or a pinned photo.
+  favoriteBetween(me, from, to) {
+    let best = null;
+    const better = (c) => { if (c.hearts > 0 && (!best || c.hearts > best.hearts || (c.hearts === best.hearts && c.created > best.created))) best = c; };
+    for (const m of this.q("SELECT * FROM memories WHERE created >= ? AND created < ?", from, to)) {
+      if (!this.visible(me, "memory", m)) continue;
+      const ph = this.one("SELECT id FROM photos WHERE memoryId=? ORDER BY ord LIMIT 1", m.id);
+      if (ph) better({ kind: "memory", id: m.id, photo: ph.id, title: m.title, authorId: m.authorId, created: m.created, hearts: this.one("SELECT COUNT(*) c FROM hearts WHERE memoryId=?", m.id).c });
+    }
+    for (const x of this.q("SELECT id, boardId, authorId, caption, created, held FROM pins WHERE created >= ? AND created < ? AND bytes IS NOT NULL", from, to)) {
+      const bd = this.one("SELECT * FROM boards WHERE id=?", x.boardId);
+      if (!this.visible(me, "board", bd) || !this.visible(me, "pin", x)) continue;
+      better({ kind: "pin", id: x.id, photo: "pin:" + x.id, title: x.caption || bd.title, boardId: bd.id, boardTitle: bd.title, authorId: x.authorId, created: x.created, hearts: this.one("SELECT COUNT(*) c FROM pinhearts WHERE pinId=?", x.id).c });
+    }
+    return best;
+  }
+  // Everything a member added. A board they started stays only if other people pinned to it.
+  dropEverythingBy(id) {
+    for (const m of this.q("SELECT id FROM memories WHERE authorId=?", id)) this.dropMemory(m.id);
+    this.sql.exec("DELETE FROM photos WHERE authorId=?", id);
+    this.sql.exec("DELETE FROM sides WHERE authorId=?", id);
+    this.sql.exec("DELETE FROM answers WHERE authorId=?", id);
+    this.sql.exec("DELETE FROM pins WHERE authorId=?", id); this.sweepHearts();
+    for (const b of this.q("SELECT id FROM boards WHERE authorId=?", id)) if (!this.one("SELECT COUNT(*) c FROM pins WHERE boardId=?", b.id).c) this.dropBoard(b.id);
+  }
   dropMemory(id) {
     this.sql.exec("DELETE FROM photos WHERE memoryId=?", id);
     this.sql.exec("DELETE FROM sides WHERE memoryId=?", id);
@@ -532,19 +707,19 @@ export class Family extends DurableObject {
     this.sql.exec("DELETE FROM memories WHERE id=?", id);
   }
   reportView(r) {
-    const table = { memory: "memories", side: "sides", answer: "answers", member: "members" }[r.kind];
-    const t = this.one("SELECT * FROM " + table + " WHERE id=?", r.targetId);
+    const t = this.rowOf(r.kind, r.targetId);
     const who = (id) => { const m = this.one("SELECT name FROM members WHERE id=?", id); return m ? m.name : ""; };
     return { id: r.id, kind: r.kind, targetId: r.targetId, reason: r.reason, note: r.note, created: r.created, reporter: who(r.reporterId),
-      preview: t ? (r.kind === "member" ? t.name : (t.title ? t.title + ". " : "") + (t.story || t.body || "")).slice(0, 400) : "(already removed)", author: t ? who(r.kind === "member" ? t.id : t.authorId) : "",
-      memoryId: r.kind === "memory" ? r.targetId : t && t.memoryId ? t.memoryId : null };
+      preview: t ? (r.kind === "member" ? t.name : (t.title ? t.title + ". " : "") + (t.story || t.body || t.caption || (r.kind === "pin" ? "A photo with no caption" : ""))).slice(0, 400) : "(already removed)", author: t ? who(r.kind === "member" ? t.id : t.authorId) : "",
+      memoryId: r.kind === "memory" ? r.targetId : t && t.memoryId ? t.memoryId : null,
+      boardId: r.kind === "board" ? r.targetId : t && t.boardId ? t.boardId : null, pinPhoto: r.kind === "pin" && t && t.hasPhoto ? r.targetId : null };
   }
   resolve(reportId, action, dirOps) {
     const r = this.one("SELECT * FROM reports WHERE id=? AND open=1", reportId);
     if (!r) return false;
-    const table = { memory: "memories", side: "sides", answer: "answers" }[r.kind];
+    const table = r.kind === "member" ? null : TABLES[r.kind];
     if (table) {
-      if (action === "remove") { if (r.kind === "memory") this.dropMemory(r.targetId); else this.sql.exec("DELETE FROM " + table + " WHERE id=?", r.targetId); }
+      if (action === "remove") { if (r.kind === "memory") this.dropMemory(r.targetId); else if (r.kind === "board") this.dropBoard(r.targetId); else this.sql.exec("DELETE FROM " + table + " WHERE id=?", r.targetId); }
       else this.sql.exec("UPDATE " + table + " SET held=0 WHERE id=?", r.targetId);
     } else if (action === "remove") this.sql.exec("UPDATE members SET gone=1, tokenHash='' WHERE id=? AND role!='organizer'", r.targetId);
     for (const x of this.q("SELECT id FROM reports WHERE kind=? AND targetId=? AND open=1", r.kind, r.targetId)) {
@@ -556,6 +731,7 @@ export class Family extends DurableObject {
   // Developer review, reached only with the ADMIN_KEY secret.
   async admin(p, M, b, out, dirOps) {
     if (p === "/_admin-reports") return out({ family: this.meta("name"), reports: this.q("SELECT * FROM reports WHERE open=1 ORDER BY created").map((r) => this.reportView(r)) });
+    if (p === "/_admin-verify") return out(await this.verifyAll());
     if (p === "/_admin-resolve" && M === "POST") return this.resolve(String(b.reportId), b.action === "remove" ? "remove" : "keep", dirOps) ? out({ ok: true }) : fail(404, "missing", "Already handled.");
     return fail(404, "missing", "Not found.");
   }

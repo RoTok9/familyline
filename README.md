@@ -1,13 +1,13 @@
 # Family Line
 
-A private family book everyone writes in, for iPhone and iPad. Add a memory, and the people who were there add their side of it. One question for the whole family every week.
+A private family book everyone writes in, for iPhone and iPad. Add a memory, and the people who were there add their side of it. Bulletin boards anyone can start and everyone pins to. One question for the whole family every week.
 
 "Family Line" is a working name. It lives in `app/config.js`, `app/index.html`, `mobile/capacitor.config.json`, `codemagic.yaml`, `site/` and `store/LISTING.md`.
 
 ## What is here
 
 1. `app/` The app itself: plain HTML, CSS and JavaScript, no build step.
-2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 66 end-to-end checks against a local copy.
+2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 99 end-to-end checks against a local copy.
 3. `mobile/` Capacitor shell with the Xcode project for iPhone and iPad.
 4. `site/` Home, help, privacy and terms pages for GitHub Pages.
 5. `store/` App Store listing text, review notes, privacy answers, icon and screenshots.

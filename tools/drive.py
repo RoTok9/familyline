@@ -1,7 +1,7 @@
 """Drives the real app in a browser against the local server: joins through the UI, adds a memory with a
 photo through the UI, fills the rest of a sample family through the API, and takes screenshots.
 Usage: python3 drive.py OUTDIR  (needs `wrangler dev` on 8787 and the app served on localhost:8788)"""
-import io, json, sys, pathlib, urllib.request
+import hashlib, io, json, sys, pathlib, urllib.request, urllib.parse
 from PIL import Image
 from playwright.sync_api import sync_playwright
 API, APP = "http://127.0.0.1:8787", "http://localhost:8788/index.html?api=http://127.0.0.1:8787"
@@ -21,11 +21,19 @@ def photo(auth, mem, name):
     def enc(maxside, q):
         c = im.copy(); c.thumbnail((maxside, maxside)); b = io.BytesIO(); c.save(b, "JPEG", quality=q); return b.getvalue(), c.size
     full, (w, h) = enc(1800, 84); thumb, _ = enc(560, 74)
-    call("POST", f"/v1/f/memories/{mem}/photos", auth=auth, raw=thumb + full, headers={"content-type": "application/octet-stream", "x-thumb-bytes": str(len(thumb)), "x-photo-w": str(w), "x-photo-h": str(h)})
+    call("POST", f"/v1/f/memories/{mem}/photos", auth=auth, raw=thumb + full, headers={"content-type": "application/octet-stream", "x-thumb-bytes": str(len(thumb)), "x-photo-w": str(w), "x-photo-h": str(h), "x-sha256": hashlib.sha256(thumb + full).hexdigest()})
 def memory(auth, title, year, month=None, day=None, story="", photos=()):
     m = call("POST", "/v1/f/memories", {"title": title, "year": year, "month": month, "day": day, "story": story}, auth)
     for p in photos: photo(auth, m["id"], p)
     return m["id"]
+
+def pin(auth, board, name=None, caption=""):
+    if not name: return call("POST", f"/v1/f/boards/{board}/pins", {"caption": caption}, auth)
+    im = Image.open(PH / f"{name}.jpg").convert("RGB")
+    def enc(maxside, q):
+        c = im.copy(); c.thumbnail((maxside, maxside)); b = io.BytesIO(); c.save(b, "JPEG", quality=q); return b.getvalue(), c.size
+    full, (w, h) = enc(1800, 84); thumb, _ = enc(560, 74)
+    return call("POST", f"/v1/f/boards/{board}/pins", auth=auth, raw=thumb + full, headers={"content-type": "application/octet-stream", "x-thumb-bytes": str(len(thumb)), "x-photo-w": str(w), "x-photo-h": str(h), "x-caption": urllib.parse.quote(caption), "x-sha256": hashlib.sha256(thumb + full).hexdigest()})
 
 ellen = call("POST", "/v1/families", {"familyName": "The Hartwell Family", "name": "Ellen", "agreed": True})["auth"]
 code = call("GET", "/v1/f/state", auth=ellen)["family"]["code"]
@@ -73,6 +81,17 @@ with sync_playwright() as p:
     call("POST", "/v1/f/question/answer", {"body": "Elm Street. Floor wax, and whatever your grandfather was burning on the stove."}, ruth)
     call("POST", "/v1/f/question/answer", {"body": "The apartment over the hardware store. It smelled like sawdust and coffee, and I thought every home did."}, tom)
 
+    # bulletin boards, through the API
+    b1 = call("POST", "/v1/f/boards", {"title": "Every time we ended up in the water"}, lily)["id"]
+    pin(tom, b1, "lake", "The canoe. I maintain it was the heron."); pin(ellen, b1, "beach", "Hatteras, before the jellyfish"); pin(ruth, b1, None, "Your grandfather and the dock at Lake Erie, 1961. No photo survives, thank goodness.")
+    b2 = call("POST", "/v1/f/boards", {"title": "Ruth's kitchen, through the years"}, ellen)["id"]
+    k = pin(ruth, b2, "kitchen", "The yellow one, 1978")["id"]
+    for a in (ellen, lily, tom, sam): call("POST", f"/v1/f/pins/{k}/heart", auth=a)
+    pin(ellen, b2, "birthday", "Eighty candles"); pin(lily, b2, "house", "Where the kitchen was"); pin(tom, b2, None, "Still the only place I have ever liked brussels sprouts.")
+    b3 = call("POST", "/v1/f/boards", {"title": "Things Dad says every single Thanksgiving"}, lily)["id"]
+    pin(lily, b3, None, "Who wants to see how a real turkey is carved?"); pin(ellen, b3, None, "This is the best one yet. Every year."); pin(tom, b3, None, "I say it because it is true.")
+    call("POST", f"/v1/f/boards/{b3}/done", auth=ellen)
+
     def shot(page, name, full=False):
         page.wait_for_timeout(300)
         if full:
@@ -84,9 +103,27 @@ with sync_playwright() as p:
     pg.click("text=The canoe tipped at the lake"); pg.wait_for_selector("article.memory .side"); shot(pg, "p2-memory.png"); shot(pg, "p2-memory-full.png", True)
     pg.click("text=Heart this"); pg.wait_for_selector("text=Hearted")
     pg.click("text=Add your side"); pg.wait_for_selector("#sideText"); pg.fill("#sideText", "I did not lean."); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p2-side-sheet.png")); pg.click("text=Add my side"); pg.wait_for_selector("text=I did not lean.")
-    pg.click(".tabs >> text=This week"); pg.wait_for_selector(".ask h2"); shot(pg, "p3-week.png")
+    pg.click(".tabs >> text=This week"); pg.wait_for_selector(".ask h2"); pg.wait_for_selector(".favgrid .print"); shot(pg, "p3-week.png")
+    assert pg.locator(".favgrid .print").count() == 1 and "The yellow one, 1978" in pg.inner_text(".favgrid") and "Favorite of this week, this month and this year" in pg.inner_text(".favgrid")
+    pg.click(".favgrid .print >> nth=0"); pg.wait_for_selector(".pins .pin"); pg.click("text=Back"); pg.wait_for_selector(".ask h2")
     pg.fill("#answer", "The house on Alder Street. Cut grass and the garage."); pg.click("text=Share my answer"); pg.wait_for_selector("text=Save my answer"); shot(pg, "p3-week-answered.png", True)
     pg.click(".tabs >> text=Family"); pg.wait_for_selector(".people"); shot(pg, "p4-family.png", True)
+    # boards on the phone: browse, start one, pin a photo through the UI, mark it complete
+    pg.click(".tabs >> text=Boards"); pg.wait_for_selector(".bcard"); pg.wait_for_timeout(2900); shot(pg, "p8-boards.png")
+    pg.click("text=Ruth's kitchen, through the years"); pg.wait_for_selector(".pins .pin")
+    assert pg.get_attribute(".pin .hrt >> nth=1", "aria-pressed") == "false"; pg.click(".pin .hrt >> nth=1"); pg.wait_for_selector(".pin:nth-child(2) .hrt[aria-pressed='true']")
+    shot(pg, "p8-board.png"); shot(pg, "p8-board-full.png", True)
+    pg.click(".pin .shot >> nth=0"); pg.wait_for_function("document.querySelector('#sheet img') && document.querySelector('#sheet img').naturalWidth > 0"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-pin-view.png")); pg.click("#sheet >> text=Close")
+    pg.click("text=Back"); pg.wait_for_selector(".bcard"); pg.click("text=Start a board"); pg.wait_for_selector("#boardTitle"); pg.fill("#boardTitle", "Snow days on Alder Street"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-board-new.png"))
+    pg.click("text=Start the board"); pg.wait_for_selector("text=Nothing is pinned yet."); pg.click("text=Pin something"); pg.wait_for_selector("#pinCaption")
+    pg.click("text=Pin it"); pg.wait_for_selector("#sheet .problem")
+    pg.set_input_files("#pickOne", [str(PH / "snow.jpg")]); pg.wait_for_selector("#sheet img[src^='blob:']"); pg.fill("#pinCaption", "January 2016. The scarf never came back."); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-pin-sheet.png"))
+    pg.click("text=Pin it"); pg.wait_for_selector(".pins .pin"); assert pg.locator(".pins .pin").count() == 1
+    pg.click("text=Mark complete"); pg.wait_for_selector("#sheet >> text=Not yet"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-complete-sheet.png")); pg.click("#sheet >> text=Mark complete")
+    pg.wait_for_selector("text=Reopen this board"); assert pg.locator("text=Pin something").count() == 0
+    pg.click("text=Back"); pg.wait_for_selector("text=Completed boards (2)"); pg.click("text=Completed boards (2)"); pg.wait_for_selector(".bcard"); shot(pg, "p8-boards-done.png")
+    pg.click("text=Snow days on Alder Street"); pg.wait_for_selector("text=Reopen this board"); pg.click("text=Reopen this board"); pg.wait_for_selector("text=Pin something")
+    pg.click(".tabs >> text=Family"); pg.wait_for_selector(".people")
     pg.click("text=Largest"); pg.click(".tabs >> text=Book"); pg.wait_for_selector(".print"); shot(pg, "p5-book-largest.png")
     pg.click(".tabs >> text=Family"); pg.click("text=Standard")
     # report and delete flows on the phone
@@ -101,6 +138,8 @@ with sync_playwright() as p:
     pg.wait_for_selector(".print"); shot(pg, "t1-book.png")
     pg.click("text=Moving into Elm Street"); pg.wait_for_selector("article.memory .side"); shot(pg, "t2-memory.png")
     pg.click(".rail button.nav:has-text(\"This week\")"); pg.wait_for_selector(".ask h2"); shot(pg, "t3-week.png")
+    pg.click(".rail button.nav:has-text(\"Boards\")"); pg.wait_for_selector(".bcard"); shot(pg, "t7-boards.png")
+    pg.click("text=Every time we ended up in the water"); pg.wait_for_selector(".pins .pin"); shot(pg, "t7-board.png"); pg.click(".rail-back >> text=Back")
     pg.click(".rail button.nav:has-text(\"Family\")"); pg.wait_for_selector("text=Reports to review"); shot(pg, "t4-family.png")
     pg.click("text=Review now"); pg.wait_for_selector("text=Keep it"); shot(pg, "t5-reports.png"); pg.click("text=Keep it"); pg.wait_for_selector("text=Nothing to review")
     pg.click(".rail >> text=Add a memory"); pg.wait_for_selector("#title"); shot(pg, "t6-compose.png")

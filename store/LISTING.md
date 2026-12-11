@@ -22,13 +22,19 @@ Everything to paste into App Store Connect. Character counts are checked against
 
 `memory book,photo album,grandparents,stories,journal,legacy,keepsake,private,scrapbook,history`
 
-## Description (4000 max, 1292)
+## Description (4000 max, 1639)
 
 ```
 Family Line is a private book of memories that your whole family writes together.
 
 ONE MEMORY, EVERY SIDE OF IT
 Add a photo or a few, the year, and what was happening. Then everyone who was there adds how they remember it. Each person writes in their own ink color, and every side is kept next to the original.
+
+BULLETIN BOARDS
+Start a board about anything: "Gram's best sleeping spots", "Times Dad looked like a movie star". Everyone pins photos and notes to it. When it is finished, mark it complete and it is kept in the archive.
+
+FAMILY FAVORITES
+Heart the pictures you love. The most-hearted picture of the week, the month and the year gets its own spot.
 
 ONE QUESTION A WEEK
 Every Monday the whole family gets the same question. What was the first home you remember? What was the best meal we ever had together? The answers stay in the book, so the stories your parents and grandparents tell are saved in their own words.
@@ -48,8 +54,8 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 
 ## Screenshots (in store/app-store)
 
-1. iPhone 6.9 inch, 1320 x 2868: iphone-1-book, iphone-2-memory, iphone-3-week, iphone-4-your-side, iphone-5-welcome.
-2. iPad 13 inch, 2064 x 2752: ipad-1-book, ipad-2-memory, ipad-3-week, ipad-4-add.
+1. iPhone 6.9 inch, 1320 x 2868: iphone-1-book, iphone-2-memory, iphone-3-board, iphone-4-week, iphone-5-boards, iphone-6-your-side, iphone-7-welcome.
+2. iPad 13 inch, 2064 x 2752: ipad-1-book, ipad-2-memory, ipad-3-board, ipad-4-week, ipad-5-add.
 3. The pictures in them are drawings made for the listing (tools/sample_photos.py), and the Hartwell family is fictional.
 
 ## App Review notes (paste into "Notes")
@@ -60,13 +66,14 @@ Family Line is a private family book. There is no username or password: an accou
 To review:
 1. Tap "Start a family book", enter any name and book name, tick the agreement box.
 2. Add a memory (title, year, optional photos and story). Open it to add "your side", heart it, edit or remove it.
-3. "This week" shows the weekly question and answers.
-4. "Family" shows the invite code. To see a second member, install on another device (or delete the app and reinstall), choose "Join with an invite code" and enter that code.
+3. "Boards" holds bulletin boards: start one, pin photos or notes to it, mark it complete to move it to Completed boards.
+4. "This week" shows the weekly question and answers.
+5. "Family" shows the invite code. To see a second member, install on another device (or delete the app and reinstall), choose "Join with an invite code" and enter that code.
 
 User-generated content safeguards (Guideline 1.2):
 - Users must agree to the Terms and family rules (no tolerance for objectionable content or abusive users) before creating or joining.
 - Text is filtered for severe terms before it is posted.
-- Any memory, side, answer or member can be reported (memory > More > Report; "Report" under each side and answer; Family > Options > Report). Reported content is hidden for the reporter at once and held for everyone after a second report or an organizer's report.
+- Any memory, side, answer, board, pin or member can be reported (memory or board > More > Report; "Report" under each side, answer and pin; Family > Options > Report). Reported content is hidden for the reporter at once and held for everyone after a second report or an organizer's report.
 - Any member can be blocked (memory > More > Block, or Family > Options > Block). Blocking hides everything that member adds.
 - Organizers review reports in Family > Reports to review and can remove content and members. The developer also reviews all open reports within 24 hours and removes violating content and accounts.
 - Contact details are on the support page linked from Family > Help and contact.

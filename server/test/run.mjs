@@ -1,5 +1,7 @@
 // End-to-end checks against a local `wrangler dev`. Run: npm test (starts and stops the server itself).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+const sha256 = (u8) => createHash("sha256").update(u8).digest("hex");
 const PORT = 8791, BASE = "http://127.0.0.1:" + PORT;
 let pass = 0, failed = 0;
 const ok = (c, name) => { if (c) pass++; else { failed++; console.log("FAIL:", name); } };
@@ -8,13 +10,14 @@ const call = async (method, path, { auth, body, raw, headers = {}, admin } = {})
   if (auth) h.authorization = "Bearer " + auth;
   if (admin) h["x-admin-key"] = admin;
   if (body && !raw) h["content-type"] = "application/json";
+  if (raw && !("x-sha256" in h)) h["x-sha256"] = sha256(body); // a test can pass its own x-sha256 to simulate damage
   const r = await fetch(BASE + path, { method, headers: h, body: raw ? body : body ? JSON.stringify(body) : undefined });
   const ct = r.headers.get("content-type") || "";
   return { status: r.status, headers: r.headers, data: ct.includes("json") ? await r.json() : new Uint8Array(await r.arrayBuffer()) };
 };
 const jpeg = (n) => { const a = new Uint8Array(n); a[0] = 0xff; a[1] = 0xd8; a[2] = 0xff; a[n - 2] = 0xff; a[n - 1] = 0xd9; return a; };
 
-const srv = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "ADMIN_KEY:test-admin", "--persist-to", "/tmp/lt-test-" + Date.now()], { stdio: ["ignore", "pipe", "pipe"] });
+const srv = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "ADMIN_KEY:test-admin", "--var", "JOINS_PER_HOUR:5", "--var", "PHOTOS_PER_MINUTE:4", "--persist-to", "/tmp/lt-test-" + Date.now()], { stdio: ["ignore", "pipe", "pipe"] });
 let log = ""; srv.stdout.on("data", (d) => (log += d)); srv.stderr.on("data", (d) => (log += d));
 const stop = () => { try { srv.kill("SIGTERM"); } catch {} };
 try {
@@ -68,6 +71,12 @@ try {
   const photo = r.data.id;
   r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: sam, body: new Uint8Array(2000), raw: true, headers: { "x-thumb-bytes": "900", "content-type": "application/octet-stream" } });
   ok(r.status === 400, "non-jpeg rejected");
+  r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: sam, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "content-type": "application/octet-stream", "x-sha256": sha256(both.slice(0, both.length - 10)) } });
+  ok(r.status === 400 && r.data.error === "intact", "an upload that does not match its checksum is refused");
+  r = await call("POST", `/v1/f/memories/${mem}/photos`, { auth: sam, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "content-type": "application/octet-stream", "x-sha256": "" } });
+  ok(r.status === 400 && r.data.error === "intact", "an upload with no checksum is refused");
+  r = await call("GET", `/v1/f/memories/${mem}`, { auth: sam });
+  ok(r.data.photos.length === 1, "refused uploads saved nothing");
   r = await call("GET", `/v1/f/photos/${photo}?size=thumb`, { auth: ruth });
   ok(r.status === 200 && r.data.length === 900 && r.headers.get("content-type") === "image/jpeg", "thumb comes back");
   r = await call("GET", `/v1/f/photos/${photo}`, { auth: ruth });
@@ -134,6 +143,73 @@ try {
   r = await call("GET", "/admin/reports", { admin: "test-admin" });
   ok(r.data.open.length === 0, "report index cleared when resolved");
 
+  // bulletin boards
+  r = await call("POST", "/v1/f/boards", { auth: dana, body: { title: "" } });
+  ok(r.status === 400, "board needs a title");
+  r = await call("POST", "/v1/f/boards", { auth: dana, body: { title: "Gram's best sleeping spots" } });
+  ok(r.status === 200 && r.data.id && r.data.done === false, "start a board");
+  const board = r.data.id;
+  const pinHead = { "x-thumb-bytes": String(thumb.length), "x-photo-w": "1600", "x-photo-h": "1200", "x-caption": encodeURIComponent("The porch swing, again"), "content-type": "application/octet-stream" };
+  r = await call("POST", `/v1/f/boards/${board}/pins`, { auth: ruth, body: both, raw: true, headers: pinHead });
+  ok(r.status === 200 && r.data.id, "anyone pins a photo");
+  const pin = r.data.id;
+  r = await call("POST", `/v1/f/boards/${board}/pins`, { auth: sam, body: { caption: "Halfway through her own birthday toast" } });
+  ok(r.status === 200, "pin a note without a photo");
+  const notePin = r.data.id;
+  r = await call("POST", `/v1/f/boards/${board}/pins`, { auth: sam, body: { caption: "" } });
+  ok(r.status === 400, "an empty pin is refused");
+  r = await call("GET", `/v1/f/pins/${pin}/photo?size=thumb`, { auth: sam });
+  ok(r.status === 200 && r.data.length === 900, "pin thumb comes back");
+  r = await call("GET", `/v1/f/pins/${pin}/photo`, { auth: sam });
+  ok(r.data.length === 50000, "pin photo comes back");
+  r = await call("GET", "/v1/f/favorites", { auth: dana });
+  ok(r.data.week && r.data.week.when === "this" && r.data.week.item.kind === "memory" && r.data.week.item.id === mem && r.data.year.item.id === mem, "the hearted memory is the favorite of the week and year");
+  await call("POST", `/v1/f/pins/${pin}/heart`, { auth: sam });
+  r = await call("POST", `/v1/f/pins/${pin}/heart`, { auth: dana });
+  ok(r.data.hearted === true && r.data.hearts === 2, "hearts on a pin");
+  r = await call("GET", "/v1/f/favorites", { auth: dana });
+  ok(r.data.week.item.kind === "pin" && r.data.week.item.id === pin && r.data.week.item.hearts === 2 && r.data.week.item.boardId === board && r.data.month.item.id === pin, "a pin with more hearts takes over as the favorite");
+  r = await call("POST", `/v1/f/pins/${pin}/heart`, { auth: dana });
+  ok(r.data.hearted === false && r.data.hearts === 1, "heart off");
+  await call("POST", `/v1/f/pins/${pin}/heart`, { auth: dana });
+  r = await call("GET", `/v1/f/boards/${board}`, { auth: dana });
+  ok(r.data.pinList[0].hearts === 2 && r.data.pinList[0].hearted === true, "pin list carries hearts");
+  r = await call("GET", `/admin/family/${fid}/verify`, { admin: "test-admin" });
+  ok(r.status === 200 && r.data.checked === 2 && r.data.bad.length === 0, "every stored photo still matches its checksum");
+  r = await call("GET", `/v1/f/pins/${notePin}/photo`, { auth: sam });
+  ok(r.status === 404, "a note pin has no photo");
+  r = await call("GET", `/v1/f/boards/${board}`, { auth: sam });
+  ok(r.data.pinList.length === 2 && r.data.pinList[0].caption === "The porch swing, again" && r.data.pinList[0].hasPhoto && r.data.preview[0] === pin && r.data.authors.length === 2, "board detail with pins, preview and contributors");
+  r = await call("DELETE", `/v1/f/pins/${pin}`, { auth: sam });
+  ok(r.status === 403, "only the pinner or an organizer takes a pin down");
+  r = await call("PUT", `/v1/f/boards/${board}`, { auth: sam, body: { title: "x" } });
+  ok(r.status === 403, "only the starter renames a board");
+  r = await call("POST", `/v1/f/boards/${board}/done`, { auth: sam });
+  ok(r.status === 200, "anyone marks a board complete");
+  r = await call("GET", "/v1/f/boards", { auth: ruth });
+  ok(r.data.open.length === 0 && r.data.done.length === 1 && r.data.done[0].doneBy === samId, "completed boards move to the archive");
+  r = await call("POST", `/v1/f/boards/${board}/pins`, { auth: ruth, body: { caption: "late" } });
+  ok(r.status === 400 && r.data.error === "done", "nothing new is pinned to a completed board");
+  r = await call("POST", `/v1/f/boards/${board}/reopen`, { auth: ruth });
+  ok(r.status === 403, "only the starter or an organizer reopens");
+  r = await call("POST", `/v1/f/boards/${board}/reopen`, { auth: dana });
+  r = await call("GET", "/v1/f/boards", { auth: ruth });
+  ok(r.data.open.length === 1 && r.data.done.length === 0, "a reopened board is open again");
+  r = await call("POST", "/v1/f/report", { auth: sam, body: { kind: "pin", targetId: pin, reason: "private" } });
+  r = await call("GET", `/v1/f/boards/${board}`, { auth: sam });
+  ok(r.data.pinList.length === 1, "a reported pin is hidden for the reporter");
+  r = await call("GET", "/v1/f/reports", { auth: dana });
+  const pinReport = r.data.reports.find((x) => x.kind === "pin");
+  ok(pinReport && pinReport.preview.includes("porch swing") && pinReport.boardId === board && pinReport.pinPhoto === pin, "organizer sees the pin report");
+  r = await call("POST", `/v1/f/reports/${pinReport.id}/resolve`, { auth: dana, body: { action: "keep" } });
+  r = await call("POST", "/v1/f/boards", { auth: ruth, body: { title: "Times Dad looked like a movie star" } });
+  const board2 = r.data.id;
+  await call("POST", `/v1/f/boards/${board2}/pins`, { auth: ruth, body: { caption: "1986, the sunglasses" } });
+  r = await call("DELETE", `/v1/f/boards/${board2}`, { auth: sam });
+  ok(r.status === 403, "only the starter or an organizer removes a board");
+  r = await call("GET", "/v1/f/export", { auth: dana });
+  ok(r.data.boards.length === 2 && r.data.boards[0].pins.length === 2, "export includes boards and pins");
+
   // block
   r = await call("POST", "/v1/f/block", { auth: ruth, body: { memberId: samId } });
   r = await call("GET", "/v1/f/memories", { auth: ruth });
@@ -187,6 +263,8 @@ try {
   ok(r.data.memories.length === 1 && r.data.memories[0].id === mem2, "deleted member's memories are gone");
   r = await call("GET", `/v1/f/photos/${photo}`, { auth: dana });
   ok(r.status === 404, "their photos are gone");
+  r = await call("GET", `/v1/f/boards/${board}`, { auth: dana });
+  ok(r.status === 200 && r.data.pinList.length === 1 && r.data.pinList[0].id === pin, "their pins are gone, the board and other pins stay");
   r = await call("GET", "/v1/f/state", { auth: dana });
   ok(r.data.members.length === 2, "member list updated");
 
@@ -204,6 +282,21 @@ try {
   ok(r.data.familyDeleted === true, "last member deleting removes the family");
   r = await call("POST", "/v1/join", { body: { code: code2, name: "Ghost", agreed: true } });
   ok(r.status === 404, "invite code of a deleted family is dead");
+
+  // limits: joins per hour for one family, photos per minute for one person (lowered for the test run)
+  r = await call("POST", "/v1/families", { body: { familyName: "The Floods", name: "Host", agreed: true } });
+  const host = r.data.auth;
+  const floodCode = (await call("GET", "/v1/f/state", { auth: host })).data.family.code;
+  let joined = 0, last = null;
+  for (let i = 0; i < 6; i++) { last = await call("POST", "/v1/join", { body: { code: floodCode, name: "Guest " + i, agreed: true } }); if (last.status === 200) joined++; }
+  ok(joined === 4 && last.status === 429 && last.data.error === "slow", "joins to one family are capped per hour");
+  r = await call("POST", "/v1/f/memories", { auth: host, body: { title: "Burst", year: 2020 } });
+  const burst = r.data.id; let saved = 0;
+  for (let i = 0; i < 5; i++) { last = await call("POST", `/v1/f/memories/${burst}/photos`, { auth: host, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "content-type": "application/octet-stream" } }); if (last.status === 200) saved++; }
+  ok(saved === 4 && last.status === 429, "photos per person per minute are capped");
+  r = await call("POST", "/v1/f/boards", { auth: host, body: { title: "Burst board" } });
+  r = await call("POST", `/v1/f/boards/${r.data.id}/pins`, { auth: host, body: both, raw: true, headers: { "x-thumb-bytes": String(thumb.length), "content-type": "application/octet-stream" } });
+  ok(r.status === 429, "the photo cap covers boards too");
 
   // CORS
   r = await fetch(BASE + "/v1/f/state", { method: "OPTIONS", headers: { origin: "capacitor://localhost", "access-control-request-method": "GET" } });

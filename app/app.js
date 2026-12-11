@@ -15,11 +15,13 @@
     book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>',
     week: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M10 9.2a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9"/><path d="M12 14h0"/></svg>',
     family: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M2.5 20c.4-3.3 2.6-5.5 5.5-5.5s5.1 2.2 5.5 5.5"/><path d="M15 14.6c3-.6 5.7 1.4 6.2 4.9"/></svg>',
+    board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="6.5" y="8" width="5" height="5"/><path d="M14.5 9h3M14.5 12.5h3M6.5 16.5h11"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.3C20.5 15.4 12 20.5 12 20.5z"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'
   };
 
-  const S = { creds: null, st: null, memories: null, tab: "book", stack: [], pre: "welcome", busy: false, err: "", week: null, draft: null, prefs: { size: "standard", remind: false } };
+  const S = { creds: null, st: null, memories: null, tab: "book", stack: [], pre: "welcome", busy: false, err: "", week: null, draft: null, boards: null, pin: null, prefs: { size: "standard", remind: false } };
 
   // ------------------------------------------------------------ storage
   const store = {
@@ -47,7 +49,7 @@
   function photoUrl(id, size) {
     const k = id + ":" + size;
     if (!photoCache.has(k)) {
-      photoCache.set(k, fetch(LT.api + "/v1/f/photos/" + id + (size === "thumb" ? "?size=thumb" : ""), { headers: { authorization: "Bearer " + S.creds.auth } })
+      photoCache.set(k, fetch(LT.api + (id.indexOf("pin:") === 0 ? "/v1/f/pins/" + id.slice(4) + "/photo" : "/v1/f/photos/" + id) + (size === "thumb" ? "?size=thumb" : ""), { headers: { authorization: "Bearer " + S.creds.auth } })
         .then((r) => { if (!r.ok) throw new Error("photo"); return r.blob(); }).then((b) => URL.createObjectURL(b)).catch((e) => { photoCache.delete(k); throw e; }));
     }
     return photoCache.get(k);
@@ -67,8 +69,8 @@
   function ago(ts) { const d = new Date(ts); return MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear(); }
   let toastTimer;
   function toast(msg) { toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600); }
-  function sheet(html) { sheetEl.innerHTML = '<div class="panel" role="dialog" aria-modal="true">' + html + "</div>"; sheetEl.hidden = false; const f = $("textarea, input, select, button", sheetEl); if (f && f.matches("textarea, input")) f.focus(); }
-  function closeSheet() { sheetEl.hidden = true; sheetEl.innerHTML = ""; }
+  function sheet(html) { sheetEl.innerHTML = '<div class="panel" role="dialog" aria-modal="true">' + html + "</div>"; sheetEl.hidden = false; const f = $("textarea, input, select, button", sheetEl); if (f && f.matches("textarea, input")) f.focus(); hydrate(); }
+  function closeSheet() { sheetEl.hidden = true; sheetEl.innerHTML = ""; S.pin = null; }
   const problem = (msg) => (msg ? '<p class="problem" role="alert">' + esc(msg) + "</p>" : "");
   function applySize() {
     let base = window.innerWidth >= 820 ? 20 : 18; // a little larger on a tablet
@@ -87,7 +89,7 @@
     if (S.creds) refresh();
   }
   async function savePrefs() { await store.set("lt.prefs", JSON.stringify(S.prefs)); }
-  async function forgetDevice() { S.creds = null; S.st = null; S.memories = null; S.week = null; S.stack = []; S.tab = "book"; S.pre = "welcome"; photoCache.clear(); await store.del("lt.creds"); }
+  async function forgetDevice() { S.creds = null; S.st = null; S.memories = null; S.week = null; S.favs = null; S.boards = null; S.stack = []; S.tab = "book"; S.pre = "welcome"; photoCache.clear(); await store.del("lt.creds"); }
   async function enter(creds) { S.creds = creds; await store.set("lt.creds", JSON.stringify(creds)); S.err = ""; S.pre = "welcome"; render(); await refresh(); }
   async function refresh(quiet) {
     try {
@@ -131,7 +133,7 @@
   // ------------------------------------------------------------ frame
   function frame(inner, opts) {
     opts = opts || {};
-    const tabs = [["book", "Book", ICON.book], ["week", "This week", ICON.week], ["family", "Family", ICON.family]];
+    const tabs = [["book", "Book", ICON.book], ["boards", "Boards", ICON.board], ["week", "This week", ICON.week], ["family", "Family", ICON.family]];
     const dot = (t) => (t === "week" && S.st && !S.st.question.answered) || (t === "family" && S.st && S.st.openReports) ? '<span class="dot" aria-label="Something new"></span>' : "";
     const years = S.memories ? [...new Set(S.memories.map((m) => m.year))] : [];
     const count = (y) => S.memories.filter((m) => m.year === y).length;
@@ -234,6 +236,38 @@
     if (window.createImageBitmap) { try { return await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) {} }
     return await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That file is not a photo this device can read.")); i.src = URL.createObjectURL(file); });
   }
+  // SHA-256 of what is about to be sent. The server recomputes it and refuses the upload if a single byte differs.
+  const K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  function sha256js(bytes) {
+    const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    const l = bytes.length, total = ((l + 9 + 63) >> 6) << 6, m = new Uint8Array(total), w = new Uint32Array(64);
+    m.set(bytes); m[l] = 0x80;
+    const dv = new DataView(m.buffer); dv.setUint32(total - 8, Math.floor(l / 0x20000000)); dv.setUint32(total - 4, (l << 3) >>> 0);
+    for (let o = 0; o < total; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const x = w[i - 15], y = w[i - 2]; w[i] = (w[i - 16] + ((x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ (x >>> 3)) + w[i - 7] + ((y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ (y >>> 10))) | 0; }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + ((e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
+        const t2 = (((a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    return Array.prototype.map.call(H, (x) => x.toString(16).padStart(8, "0")).join("");
+  }
+  async function sha256Hex(blob) {
+    const buf = await blob.arrayBuffer();
+    try { if (window.crypto && crypto.subtle) return Array.prototype.map.call(new Uint8Array(await crypto.subtle.digest("SHA-256", buf)), (x) => x.toString(16).padStart(2, "0")).join(""); } catch (e) {}
+    return sha256js(new Uint8Array(buf));
+  }
+  // Sends a prepared photo with its checksum. If it arrives damaged the server saves nothing, and it is sent once more.
+  async function sendPhoto(path, f, extra) {
+    const body = new Blob([f.thumb, f.full]);
+    const head = Object.assign({ "content-type": "application/octet-stream", "x-thumb-bytes": String(f.thumb.size), "x-photo-w": String(f.w), "x-photo-h": String(f.h), "x-sha256": await sha256Hex(body) }, extra || {});
+    try { return await api("POST", path, body, head); }
+    catch (e) { if (e.code !== "intact") throw e; return await api("POST", path, body, head); }
+  }
   function scaled(src, max, q) {
     const w0 = src.width, h0 = src.height, k = Math.min(1, max / Math.max(w0, h0));
     const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
@@ -273,7 +307,7 @@
       while (d.files.length) {
         const f = d.files[0];
         d.progress = "Saving photo " + (d.kept.length + 1) + " of " + (d.kept.length + d.files.length); render();
-        const up = await api("POST", "/v1/f/memories/" + d.id + "/photos", new Blob([f.thumb, f.full]), { "content-type": "application/octet-stream", "x-thumb-bytes": String(f.thumb.size), "x-photo-w": String(f.w), "x-photo-h": String(f.h) });
+        const up = await sendPhoto("/v1/f/memories/" + d.id + "/photos", f);
         d.kept.push({ id: up.id }); d.files.shift();
       }
       S.busy = false; S.draft = null;
@@ -283,6 +317,75 @@
       openMemory(saved.id);
     } catch (e) { S.busy = false; S.err = e.message + (d.id ? " What you wrote is saved. Tap save again to finish the photos." : ""); render(); }
   }
+
+  // ------------------------------------------------------------ bulletin boards
+  function boardCard(b) {
+    const strip = b.preview.length ? '<div class="strip">' + b.preview.map((id) => '<img alt="" data-photo="pin:' + id + '" data-size="thumb">').join("") + "</div>" : '<div class="strip none">' + (b.pins ? "Notes only so far" : "Nothing pinned yet") + "</div>";
+    const pens = b.authors.map((id) => '<i data-ink="' + member(id).ink + '"></i>').join("");
+    return '<button class="bcard" data-act="board-open" data-id="' + b.id + '">' + strip + "<h3>" + esc(b.title) + '</h3><div class="byline">' + who(b.authorId) + "<span>" + b.pins + (b.pins === 1 ? " pin" : " pins") + "</span>" + (pens ? '<span class="pens">' + pens + "</span>" : "") +
+      (b.done ? "<span>Completed " + ago(b.doneAt) + "</span>" : "") + "</div></button>";
+  }
+  function viewBoards() {
+    if (!S.boards) return frame(S.err ? problem(S.err) : '<p class="busy">Getting the boards</p>', { title: "Boards" });
+    const start = '<button class="btn sun" data-act="board-new">' + ICON.plus + "Start a board</button>";
+    const done = S.boards.done.length ? '<p style="margin-top:1.6rem"><button class="link" data-act="boards-done">Completed boards (' + S.boards.done.length + ")</button></p>" : "";
+    if (!S.boards.open.length) {
+      return frame('<div class="empty"><h2>Start a board about anything.</h2><p>Give it a title, like "Gram\'s best sleeping spots", and everyone pins photos and notes to it. When it is finished, mark it complete and it moves to the archive.</p>' + start + done + "</div>", { title: "Boards" });
+    }
+    return frame('<p style="margin-bottom:1.1rem">' + start + '</p><div class="boards">' + S.boards.open.map(boardCard).join("") + "</div>" + done, { title: "Boards" });
+  }
+  function viewBoardsDone() {
+    const list = (S.boards && S.boards.done) || [];
+    return frame(list.length ? '<div class="boards">' + list.map(boardCard).join("") + "</div>" : '<div class="empty"><h2>No completed boards yet.</h2><p>When someone marks a board complete, it is kept here.</p></div>', { back: true, title: "Completed boards" });
+  }
+  function viewBoard(p) {
+    const b = p.data;
+    if (!b) return frame(p.err ? problem(p.err) : '<p class="busy">Getting the board</p>', { back: true });
+    const mine = b.authorId === S.st.me.id, canReopen = mine || isOrganizer();
+    const pins = b.pinList.map((x) => {
+      const m = member(x.authorId), own = x.authorId === S.st.me.id;
+      return '<div class="pin' + (x.hasPhoto ? "" : " note") + '" data-ink="' + m.ink + '">' + (x.hasPhoto ? '<button class="shot" data-act="pin-view" data-id="' + x.id + '" aria-label="Open this photo"' + (x.w && x.h ? ' style="aspect-ratio:' + x.w + "/" + x.h + '"' : "") + '><img alt="" data-photo="pin:' + x.id + '" data-size="thumb"></button>' : "") +
+        (x.caption ? '<p class="cap">' + esc(x.caption) + "</p>" : "") + (x.held ? '<span class="held">Waiting for an organizer to review</span>' : "") + '<div class="foot">' + who(x.authorId) + '<button class="hrt" data-act="pin-heart" data-id="' + x.id + '" aria-pressed="' + x.hearted + '" aria-label="' + (x.hearted ? "Remove your heart" : "Heart this") + '">' + ICON.heart + (x.hearts ? "<span>" + x.hearts + "</span>" : "") + "</button>" +
+        (own || isOrganizer() ? '<button class="link" data-act="pin-remove" data-id="' + x.id + '">Take down</button>' : "") + (!own ? '<button class="link" data-act="report" data-kind="pin" data-id="' + x.id + '">Report</button>' : "") + "</div></div>";
+    }).join("");
+    const state = b.done ? '<p style="margin:.8rem 0"><span class="held">Completed ' + ago(b.doneAt) + " by " + esc(member(b.doneBy).name) + "</span></p>" : "";
+    const acts = b.done ? (canReopen ? '<button class="btn small quiet" data-act="board-reopen">Reopen this board</button>' : "")
+      : '<button class="btn sun" data-act="pin-add">' + ICON.plus + 'Pin something</button><button class="btn quiet" data-act="board-done">Mark complete</button>';
+    const body = '<div class="board"><h2>' + esc(b.title) + '</h2><div class="byline" style="margin:.4rem 0 0">Started by ' + who(b.authorId) + "<span>" + ago(b.created) + "</span></div>" + state + (b.held ? '<p><span class="held">Reported. Hidden from the family until an organizer reviews it.</span></p>' : "") +
+      '<div class="acts">' + acts + '<button class="btn small quiet" data-act="board-more">More</button></div>' +
+      (pins ? '<div class="pins">' + pins + "</div>" : '<div class="empty"><h2>Nothing is pinned yet.</h2><p>Be the first. A photo, a note, or both.</p></div>') + "</div>";
+    return frame(body, { back: true, title: b.done ? "Completed board" : "Board" });
+  }
+  async function loadBoards() { try { S.boards = await api("GET", "/v1/f/boards"); S.err = ""; } catch (e) { S.err = e.message; } render(); }
+  async function openBoard(id) {
+    const p = { view: "board", id, data: null };
+    S.stack.push(p); render(); window.scrollTo(0, 0);
+    try { p.data = await api("GET", "/v1/f/boards/" + id); } catch (e) { p.err = e.message; }
+    render();
+  }
+  async function reloadBoard() {
+    const p = S.stack[S.stack.length - 1];
+    if (!p || p.view !== "board") return;
+    try { p.data = await api("GET", "/v1/f/boards/" + p.id); } catch (e) { S.stack.pop(); }
+    render(); loadBoards();
+  }
+  function pinSheet() {
+    const d = S.pin; if (!d) return;
+    const keep = d;
+    sheet("<h2>Pin to this board</h2>" + (d.file ? '<img alt="The photo you chose" src="' + d.file.url + '" style="width:100%;max-height:40vh;object-fit:contain;border-radius:.5rem;background:#E4E9E1;margin-top:.4rem">' : "") +
+      '<p style="margin-top:.7rem"><button class="btn quiet" data-act="pin-pick"' + (d.busy ? " disabled" : "") + ">" + (d.busy ? "Getting the photo ready" : d.file ? "Choose a different photo" : "Choose a photo") + "</button></p>" +
+      '<label class="field">Caption<small>Or pin a note with no photo.</small><textarea id="pinCaption" maxlength="300" style="min-height:5rem">' + esc(d.caption) + "</textarea></label>" + problem(d.err) +
+      '<div class="stack"><button class="btn wide" data-act="pin-save"' + (d.busy ? " disabled" : "") + '>Pin it</button><button class="btn wide quiet" data-act="close">Cancel</button></div>');
+    S.pin = keep;
+  }
+  const pickOne = $("#pickOne");
+  pickOne.addEventListener("change", async () => {
+    const f = pickOne.files[0]; pickOne.value = "";
+    if (!S.pin || !f) return;
+    S.pin.busy = true; S.pin.err = ""; pinSheet();
+    try { const next = await shrink(f); if (S.pin) { if (S.pin.file) URL.revokeObjectURL(S.pin.file.url); S.pin.file = next; } } catch (e) { if (S.pin) S.pin.err = e.message; }
+    if (S.pin) { S.pin.busy = false; pinSheet(); }
+  });
 
   // ------------------------------------------------------------ this week
   function viewWeek() {
@@ -296,6 +399,7 @@
     const body = '<div class="narrow"><div class="ask"><div class="wk">' + esc(weekLabel(w.week)) + "</div><h2>" + esc(w.text) + "</h2></div>" +
       (w.current && !w.answers.length ? '<p class="hint" style="margin-top:1rem">Everyone in your family gets the same question this week. Be the first to answer.</p>' : "") + form +
       (answers ? '<section class="sides"><h3>' + (w.answers.length === 1 ? "1 answer" : w.answers.length + " answers") + "</h3>" + answers + "</section>" : "") +
+      (w.current ? favorites() : "") +
       (w.current ? '<p style="margin-top:1.6rem"><button class="link" data-act="archive">Earlier questions and answers</button></p>' : "") + "</div>";
     return frame(body, w.current ? { title: "This week" } : { back: true, title: "Earlier question" });
   }
@@ -303,7 +407,22 @@
     S.week = null; S.answerDraft = null; S.err = ""; render();
     try { S.week = await api("GET", "/v1/f/question" + (key ? "?week=" + key : "")); } catch (e) { S.err = e.message; }
     render();
+    if (!key) { try { S.favs = await api("GET", "/v1/f/favorites"); render(); } catch (e) {} }
   }
+  function favorites() {
+    const f = S.favs; if (!f) return "";
+    const names = { week: ["this week", "last week"], month: ["this month", "last month"], year: ["this year", "last year"] };
+    const groups = []; // one card per picture, even when it wins more than one stretch
+    for (const k of ["week", "month", "year"]) {
+      if (!f[k]) continue;
+      const it = f[k].item, label = names[k][f[k].when === "this" ? 0 : 1], g = groups.find((x) => x.it.kind === it.kind && x.it.id === it.id);
+      if (g) g.labels.push(label); else groups.push({ it, labels: [label] });
+    }
+    const say = (l) => { const t = l.length === 1 ? l[0] : l.slice(0, -1).join(", ") + " and " + l[l.length - 1]; return "Favorite of " + t; };
+    const cards = groups.map((g) => { const it = g.it; return '<button class="print fav" data-act="fav-open" data-kind="' + it.kind + '" data-id="' + (it.kind === "memory" ? it.id : it.boardId) + '"><div class="shot"><img alt="" data-photo="' + it.photo + '" data-size="thumb"></div><p class="won">' + esc(say(g.labels)) + "</p><h3>" + esc(it.title) + '</h3><div class="byline">' + who(it.authorId) + "<span>" + it.hearts + (it.hearts === 1 ? " heart" : " hearts") + "</span></div></button>"; }).join("");
+    return '<section class="sides"><h3>Family favorites</h3><p class="hint">' + (cards ? "The most-hearted picture of the week, the month and the year." : "Heart the pictures you love. The family's favorite of the week, the month and the year shows up here.") + "</p>" + (cards ? '<div class="favgrid">' + cards + "</div>" : "") + "</section>";
+  }
+
   function viewArchive(p) {
     const body = !p.data ? '<p class="busy">Looking back</p>' : !p.data.length ? '<div class="empty"><h2>No answers yet.</h2><p>Once your family starts answering the weekly question, every week is kept here.</p></div>'
       : '<div class="narrow list-links card">' + p.data.map((w) => '<button class="link" data-act="week-open" data-week="' + w.week + '">' + esc(w.text) + '<span class="hint">' + esc(weekLabel(w.week)) + ", " + w.answers + (w.answers === 1 ? " answer" : " answers") + "</span></button>").join("") + "</div>";
@@ -331,7 +450,7 @@
   }
   function viewReports(p) {
     const body = !p.data ? '<p class="busy">Getting reports</p>' : !p.data.length ? '<div class="empty"><h2>Nothing to review.</h2><p>When someone in your family reports something, it shows up here.</p></div>'
-      : '<div class="narrow">' + p.data.map((r) => '<div class="card"><p class="hint">' + esc((REASONS.find((x) => x[0] === r.reason) || ["", "Reported"])[1]) + ". Reported by " + esc(r.reporter || "a member") + ", " + ago(r.created) + '</p><p style="margin:.5rem 0"><strong>' + esc(r.author) + (r.kind === "member" ? " (member)" : " wrote:") + "</strong> " + esc(r.kind === "member" ? "" : r.preview) + "</p>" + (r.note ? '<p class="hint">Note: ' + esc(r.note) + "</p>" : "") +
+      : '<div class="narrow">' + p.data.map((r) => '<div class="card"><p class="hint">' + esc((REASONS.find((x) => x[0] === r.reason) || ["", "Reported"])[1]) + ". Reported by " + esc(r.reporter || "a member") + ", " + ago(r.created) + '</p><p style="margin:.5rem 0"><strong>' + esc(r.author) + (r.kind === "member" ? " (member)" : r.kind === "pin" ? " pinned:" : r.kind === "board" ? " started the board:" : " wrote:") + "</strong> " + esc(r.kind === "member" ? "" : r.preview) + "</p>" + (r.pinPhoto ? '<img alt="The reported photo" data-photo="pin:' + r.pinPhoto + '" data-size="thumb" style="max-width:12rem;width:100%;border-radius:.4rem;display:block;margin:.4rem 0">' : "") + (r.note ? '<p class="hint">Note: ' + esc(r.note) + "</p>" : "") +
         '<div class="row" style="margin-top:.8rem"><button class="btn danger" data-act="report-resolve" data-id="' + r.id + '" data-action="remove">' + (r.kind === "member" ? "Remove member" : "Remove it") + '</button><button class="btn quiet" data-act="report-resolve" data-id="' + r.id + '" data-action="keep">Keep it</button></div></div>').join("") + "</div>";
     return frame(body, { back: true, title: "Reports" });
   }
@@ -342,8 +461,8 @@
     if (!S.creds) html = S.pre === "start" ? viewStart() : S.pre === "join" ? viewJoin() : S.pre === "signin" ? viewSignin() : viewWelcome();
     else {
       const top = S.stack[S.stack.length - 1];
-      if (top) html = top.view === "memory" ? viewMemory(top) : top.view === "compose" ? viewCompose() : top.view === "archive" ? viewArchive(top) : top.view === "week" ? viewWeek() : top.view === "reports" ? viewReports(top) : viewBook();
-      else html = S.tab === "week" ? viewWeek() : S.tab === "family" ? viewFamily() : viewBook();
+      if (top) html = top.view === "memory" ? viewMemory(top) : top.view === "compose" ? viewCompose() : top.view === "archive" ? viewArchive(top) : top.view === "week" ? viewWeek() : top.view === "reports" ? viewReports(top) : top.view === "board" ? viewBoard(top) : top.view === "boards-done" ? viewBoardsDone() : viewBook();
+      else html = S.tab === "week" ? viewWeek() : S.tab === "family" ? viewFamily() : S.tab === "boards" ? viewBoards() : viewBook();
     }
     // keep what someone is typing when the screen redraws
     const keep = {}; app.querySelectorAll("input[id], textarea[id], select[id]").forEach((el) => { keep[el.id] = el.type === "checkbox" ? el.checked : el.value; });
@@ -397,8 +516,8 @@
       if (!code) { S.err = "Enter your sign-in code."; return render(); }
       await run("signin", async () => { const c = await api("POST", "/v1/signin", { code }); S.busy = false; await enter(c); });
     },
-    tab(el) { go(() => { S.stack = []; S.tab = el.dataset.tab; }); if (S.tab === "week") loadWeek(); else refresh(true); },
-    back() { go(() => { const v = S.stack.pop(); if (v && v.view === "compose") S.draft = null; }); const t = S.stack[S.stack.length - 1]; if (!t && S.tab === "week") loadWeek(); },
+    tab(el) { go(() => { S.stack = []; S.tab = el.dataset.tab; }); if (S.tab === "week") loadWeek(); else if (S.tab === "boards") loadBoards(); else refresh(true); },
+    back() { go(() => { const v = S.stack.pop(); if (v && v.view === "compose") S.draft = null; }); const t = S.stack[S.stack.length - 1]; if (!t && S.tab === "week") loadWeek(); if (!t && S.tab === "boards") loadBoards(); },
     compose() { startCompose(null); },
     memory(el) { openMemory(el.dataset.id); },
     year(el) { if (S.stack.length || S.tab !== "book") { S.stack = []; S.tab = "book"; render(); } closeSheet(); const t = document.getElementById("y" + el.dataset.year); if (t) t.scrollIntoView({ block: "start" }); },
@@ -425,7 +544,7 @@
       sheet('<h2>Report this</h2><p>It is hidden for you right away. An organizer in your family reviews it, and we review reports within 24 hours.</p><label class="field">What is wrong?<select id="reason">' + REASONS.map((r) => '<option value="' + r[0] + '">' + r[1] + "</option>").join("") + '</select></label><label class="field">Anything to add? (optional)<input type="text" id="note" maxlength="500"></label><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="report-send" data-kind="' + el.dataset.kind + '" data-id="' + el.dataset.id + '">Send report</button><button class="btn wide quiet" data-act="close">Cancel</button></div>');
     },
     async "report-send"(el) {
-      try { await api("POST", "/v1/f/report", { kind: el.dataset.kind, targetId: el.dataset.id, reason: val("reason"), note: val("note") }); closeSheet(); toast("Reported. It is hidden for you."); if (el.dataset.kind === "memory") S.stack = S.stack.filter((v) => v.view !== "memory"); else if (el.dataset.kind === "answer") loadWeek(S.week && !S.week.current ? S.week.week : null); else await reloadMemory(); refresh(true); }
+      try { await api("POST", "/v1/f/report", { kind: el.dataset.kind, targetId: el.dataset.id, reason: val("reason"), note: val("note") }); closeSheet(); toast("Reported. It is hidden for you."); if (el.dataset.kind === "memory") S.stack = S.stack.filter((v) => v.view !== "memory"); else if (el.dataset.kind === "answer") loadWeek(S.week && !S.week.current ? S.week.week : null); else if (el.dataset.kind === "board") { S.stack = S.stack.filter((v) => v.view !== "board"); loadBoards(); } else if (el.dataset.kind === "pin") await reloadBoard(); else await reloadMemory(); refresh(true); }
       catch (e) { $("#sheetErr").innerHTML = problem(e.message); }
     },
     block(el) { const m = member(el.dataset.id); sheet("<h2>Block " + esc(m.name) + "?</h2><p>You will not see anything " + esc(m.name) + ' adds to the book. They are not told. You can unblock them from the Family tab.</p><div class="stack"><button class="btn wide danger" data-act="block-yes" data-id="' + m.id + '">Block</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
@@ -458,9 +577,43 @@
     async "family-save"() { try { await api("PUT", "/v1/f/family", { name: val("famName") }); closeSheet(); toast("Saved"); await refresh(true); } catch (e) { $("#sheetErr").innerHTML = problem(e.message); } },
     async reports() { const p = { view: "reports", data: null }; S.stack.push(p); render(); window.scrollTo(0, 0); try { p.data = (await api("GET", "/v1/f/reports")).reports; } catch (e) { p.data = []; toast(e.message); } render(); },
     async "report-resolve"(el) { const p = S.stack[S.stack.length - 1]; try { await api("POST", "/v1/f/reports/" + el.dataset.id + "/resolve", { action: el.dataset.action }); toast(el.dataset.action === "remove" ? "Removed" : "Kept in the book"); p.data = (await api("GET", "/v1/f/reports")).reports; await refresh(true); } catch (e) { toast(e.message); } },
+    "board-new"() { sheet('<h2>Start a board</h2><p>A board collects photos and notes around one idea. Everyone in the family can pin to it.</p><label class="field">Title<small>"Gram\'s best sleeping spots". "Times Dad looked like a movie star".</small><input type="text" id="boardTitle" maxlength="80"></label><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="board-create">Start the board</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
+    async "board-create"() { const title = val("boardTitle"); if (!title) { $("#sheetErr").innerHTML = problem("Give the board a title."); return; } try { const b = await api("POST", "/v1/f/boards", { title }); closeSheet(); toast("Board started"); await loadBoards(); openBoard(b.id); } catch (e) { $("#sheetErr").innerHTML = problem(e.message); } },
+    "board-open"(el) { openBoard(el.dataset.id); },
+    "boards-done"() { S.stack.push({ view: "boards-done" }); render(); window.scrollTo(0, 0); },
+    "pin-add"() { S.pin = { caption: "", file: null, busy: false, err: "" }; pinSheet(); },
+    "pin-pick"() { if (S.pin) { S.pin.caption = val("pinCaption"); pickOne.click(); } },
+    async "pin-save"() {
+      const d = S.pin, p = S.stack[S.stack.length - 1]; if (!d || d.busy) return;
+      d.caption = val("pinCaption"); d.err = "";
+      if (!d.file && !d.caption) { d.err = "Choose a photo or write a note to pin."; return pinSheet(); }
+      d.busy = true; pinSheet();
+      try {
+        if (d.file) await sendPhoto("/v1/f/boards/" + p.id + "/pins", d.file, { "x-caption": encodeURIComponent(d.caption) });
+        else await api("POST", "/v1/f/boards/" + p.id + "/pins", { caption: d.caption });
+        closeSheet(); toast("Pinned"); await reloadBoard();
+      } catch (e) { if (S.pin) { S.pin.busy = false; S.pin.err = e.message; pinSheet(); } }
+    },
+    "pin-view"(el) { const p = S.stack[S.stack.length - 1], x = p.data.pinList.find((y) => y.id === el.dataset.id); if (!x) return; sheet('<img alt="' + esc(x.caption || "Pinned photo") + '" data-photo="pin:' + x.id + '" data-size="full" style="width:100%;max-height:68vh;object-fit:contain;background:#E4E9E1;border-radius:.5rem"' + (x.w && x.h ? "" : "") + ">" + (x.caption ? '<p style="margin-top:.7rem;color:var(--ink)">' + esc(x.caption) + "</p>" : "") + '<p style="margin-top:.4rem">' + who(x.authorId) + '</p><div class="stack"><button class="btn wide" data-act="close">Close</button></div>'); },
+    async "pin-heart"(el) { const p = S.stack[S.stack.length - 1]; try { const r = await api("POST", "/v1/f/pins/" + el.dataset.id + "/heart"); const x = p.data.pinList.find((y) => y.id === el.dataset.id); if (x) { x.hearted = r.hearted; x.hearts = r.hearts; } render(); } catch (e) { toast(e.message); } },
+    "fav-open"(el) { if (el.dataset.kind === "memory") openMemory(el.dataset.id); else openBoard(el.dataset.id); },
+    "pin-remove"(el) { sheet('<h2>Take this down?</h2><p>It comes off the board for everyone.</p><div class="stack"><button class="btn wide danger" data-act="pin-remove-yes" data-id="' + el.dataset.id + '">Take it down</button><button class="btn wide quiet" data-act="close">Leave it up</button></div>'); },
+    async "pin-remove-yes"(el) { try { await api("DELETE", "/v1/f/pins/" + el.dataset.id); closeSheet(); toast("Taken down"); await reloadBoard(); } catch (e) { closeSheet(); toast(e.message); } },
+    "board-done"() { sheet('<h2>Mark this board complete?</h2><p>It moves to Completed boards, where everyone can still look through it. Nothing new can be pinned unless it is reopened.</p><div class="stack"><button class="btn wide" data-act="board-done-yes">Mark complete</button><button class="btn wide quiet" data-act="close">Not yet</button></div>'); },
+    async "board-done-yes"() { const p = S.stack[S.stack.length - 1]; try { await api("POST", "/v1/f/boards/" + p.id + "/done"); closeSheet(); toast("Moved to Completed boards"); await reloadBoard(); } catch (e) { closeSheet(); toast(e.message); } },
+    async "board-reopen"() { const p = S.stack[S.stack.length - 1]; try { await api("POST", "/v1/f/boards/" + p.id + "/reopen"); toast("Board reopened"); await reloadBoard(); } catch (e) { toast(e.message); } },
+    "board-more"() {
+      const b = S.stack[S.stack.length - 1].data, mine = b.authorId === S.st.me.id;
+      sheet("<h2>" + esc(b.title) + '</h2><div class="stack">' + (mine ? '<button class="btn wide quiet" data-act="board-rename">Rename this board</button>' : "") + (mine || isOrganizer() ? '<button class="btn wide danger" data-act="board-remove">Remove this board</button>' : "") +
+        (!mine ? '<button class="btn wide quiet" data-act="report" data-kind="board" data-id="' + b.id + '">Report this board</button>' : "") + '<button class="btn wide quiet" data-act="close">Close</button></div>');
+    },
+    "board-rename"() { const b = S.stack[S.stack.length - 1].data; sheet('<h2>Rename this board</h2><label class="field">Title<input type="text" id="boardTitle" maxlength="80" value="' + esc(b.title) + '"></label><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="board-rename-save">Save</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
+    async "board-rename-save"() { const p = S.stack[S.stack.length - 1]; try { await api("PUT", "/v1/f/boards/" + p.id, { title: val("boardTitle") }); closeSheet(); toast("Saved"); await reloadBoard(); } catch (e) { $("#sheetErr").innerHTML = problem(e.message); } },
+    "board-remove"() { sheet('<h2>Remove this board?</h2><p>The board and everything pinned to it will be gone for everyone. This cannot be undone.</p><div class="stack"><button class="btn wide danger" data-act="board-remove-yes">Remove it</button><button class="btn wide quiet" data-act="close">Keep it</button></div>'); },
+    async "board-remove-yes"() { const p = S.stack[S.stack.length - 1]; try { await api("DELETE", "/v1/f/boards/" + p.id); closeSheet(); S.stack = S.stack.filter((v) => v.view !== "board"); toast("Board removed"); await loadBoards(); } catch (e) { closeSheet(); toast(e.message); } },
     delete() {
       const last = S.st.members.filter((m) => !m.gone).length === 1;
-      sheet("<h2>Delete your account</h2><p>" + (last ? "You are the only one in this book. Deleting your account deletes the whole family book for good." : "Your account on this and every device is deleted. Choose what happens to the memories, sides and answers you added.") + ' This cannot be undone.</p><div class="stack"><button class="btn wide danger" data-act="delete-yes">Delete my account and everything I added</button>' + (last ? "" : '<button class="btn wide danger" data-act="delete-yes" data-keep="1">Delete my account, leave my memories for the family</button>') + '<button class="btn wide quiet" data-act="close">Cancel</button></div>');
+      sheet("<h2>Delete your account</h2><p>" + (last ? "You are the only one in this book. Deleting your account deletes the whole family book for good." : "Your account on this and every device is deleted. Choose what happens to the memories, sides, answers and pins you added.") + ' This cannot be undone.</p><div class="stack"><button class="btn wide danger" data-act="delete-yes">Delete my account and everything I added</button>' + (last ? "" : '<button class="btn wide danger" data-act="delete-yes" data-keep="1">Delete my account, leave my memories for the family</button>') + '<button class="btn wide quiet" data-act="close">Cancel</button></div>');
     },
     async "delete-yes"(el) { try { await api("DELETE", "/v1/f/me" + (el.dataset.keep ? "?keep=1" : "")); closeSheet(); await setReminder(false).catch(() => {}); await forgetDevice(); render(); toast("Your account was deleted"); } catch (e) { closeSheet(); toast(e.message); } }
   };
