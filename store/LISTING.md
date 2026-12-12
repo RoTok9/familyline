@@ -8,7 +8,8 @@ Everything to paste into App Store Connect. Character counts are checked against
 2. Name (30 max): `Family Line: Memory Book` (24)
 3. Subtitle (30 max): `Family memories, told together` (30)
 4. Primary category: Lifestyle. Secondary: Photo & Video.
-5. Price: Free. No in-app purchases.
+5. Price: Free. No in-app purchases. Available in the United States only for 1.0 (other regions need extra declarations). Not offered on Mac or Vision Pro.
+10. Version 1.0.0, released manually after approval.
 6. Support URL: https://rotok9.github.io/familyline/support.html
 7. Marketing URL: https://rotok9.github.io/familyline/
 8. Privacy Policy URL: https://rotok9.github.io/familyline/privacy.html
@@ -54,7 +55,7 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 
 ## Screenshots (in store/app-store)
 
-1. iPhone 6.9 inch, 1320 x 2868: iphone-1-book, iphone-2-memory, iphone-3-board, iphone-4-week, iphone-5-boards, iphone-6-your-side, iphone-7-welcome.
+1. iPhone: App Store Connect takes the 6.3 inch size (1206 x 2622), in store/app-store/iphone-6.3. The 6.9 inch originals (1320 x 2868) are alongside: iphone-1-book, iphone-2-memory, iphone-3-board, iphone-4-week, iphone-5-boards, iphone-6-your-side, iphone-7-welcome.
 2. iPad 13 inch, 2064 x 2752: ipad-1-book, ipad-2-memory, ipad-3-board, ipad-4-week, ipad-5-add.
 3. The pictures in them are drawings made for the listing (tools/sample_photos.py), and the Hartwell family is fictional.
 

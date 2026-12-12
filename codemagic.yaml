@@ -1,8 +1,9 @@
 # Codemagic build for the iPhone and iPad app. app/ is the web app; mobile/ is a Capacitor shell around it.
 # One-time setup in the Codemagic web UI: add this repo, and under Team settings > Integrations > Developer Portal
 # use the App Store Connect API key that is already there for Saturday Sweater (named "SaturdaySweaterASC").
-# Automatic signing creates the bundle id app.familyline.memories on first build.
-# To build: push a tag that starts with ios-, for example ios-1.0.0-1.
+# Signing uses the distribution certificate and the "FamilyLineAppStore" profile stored in Codemagic
+# (Settings > Code signing identities). The profile was made in the Apple Developer portal for app.familyline.memories.
+# To build: push a tag that starts with ios-, or press Start new build on main in Codemagic.
 workflows:
   ios-app-store:
     name: iOS to App Store Connect
