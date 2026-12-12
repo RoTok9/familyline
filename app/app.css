@@ -242,3 +242,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--spruce); outline
   #sheet .panel { animation: rise 0.18s ease-out; }
   @keyframes rise { from { transform: translateY(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
 }
+
+.name-idea { min-height: 0; }
+.name-idea .btn { margin-top: 0.45rem; border: 2px solid var(--spruce); }

@@ -115,7 +115,7 @@
   function viewStart() {
     return setupFrame("Start a family book", '<p class="hint" style="margin-top:.5rem">You will get an invite code to send to your family.</p>' +
       '<label class="field">Your name<small>What your family calls you.</small><input type="text" id="name" maxlength="40" autocomplete="given-name" autocapitalize="words"></label>' +
-      '<label class="field">Name of the book<small>For example, The Hartwell Family.</small><input type="text" id="familyName" maxlength="60" autocapitalize="words"></label>' + agreeBox + problem(S.err) +
+      '<label class="field">Name of the book<small>The title on the cover. For example, The Hartwell Family.</small><input type="text" id="familyName" maxlength="60" autocapitalize="words"></label><div class="name-idea" data-for="familyName"></div>' + agreeBox + problem(S.err) +
       '<button class="btn wide" style="margin-top:1.3rem" data-act="create"' + (S.busy ? " disabled" : "") + ">" + (S.busy ? "Starting your book" : "Start the book") + "</button>");
   }
   function viewJoin() {
@@ -498,6 +498,7 @@
     pre(el) { go(() => { S.pre = el.dataset.to; }); },
     open(el) { const url = LT.site + "/" + el.dataset.url; if (native && Plug.Browser) Plug.Browser.open({ url }); else window.open(url, "_blank"); },
     close() { closeSheet(); },
+    "name-idea"(el) { const f = $("#" + el.dataset.for); if (f) { f.value = el.dataset.v; nameIdea(f); } },
     retry() { S.err = ""; render(); refresh(); if (S.tab === "week") loadWeek(); if (S.tab === "boards") loadBoards(); },
     async create() {
       const name = val("name"), familyName = val("familyName"), agreed = $("#agree").checked;
@@ -573,7 +574,7 @@
     "me-edit"() { const me = S.st.me; sheet('<h2>Your name and ink</h2><label class="field">Your name<input type="text" id="meName" maxlength="40" value="' + esc(me.name) + '"></label><label class="field">Your ink color<small>Everything you write shows in this color.</small></label><div class="inks">' + INKS.map((i) => '<button data-act="ink" data-ink="' + i + '" aria-label="' + i + '" aria-pressed="' + (i === me.ink) + '"></button>').join("") + '</div><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="me-save">Save</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
     ink(el) { sheetEl.querySelectorAll(".inks button").forEach((b) => b.setAttribute("aria-pressed", String(b === el))); },
     async "me-save"() { const ink = ($('.inks button[aria-pressed="true"]', sheetEl) || {}).dataset; try { await api("PUT", "/v1/f/me", { name: val("meName"), ink: ink && ink.ink }); closeSheet(); toast("Saved"); await refresh(true); } catch (e) { $("#sheetErr").innerHTML = problem(e.message); } },
-    "family-rename"() { sheet('<h2>Rename the family book</h2><label class="field">Name of the book<input type="text" id="famName" maxlength="60" value="' + esc(S.st.family.name) + '"></label><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="family-save">Save</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
+    "family-rename"() { sheet('<h2>Rename the family book</h2><label class="field">Name of the book<input type="text" id="famName" maxlength="60" value="' + esc(S.st.family.name) + '"></label><div class="name-idea" data-for="famName"></div><div id="sheetErr"></div><div class="stack"><button class="btn wide" data-act="family-save">Save</button><button class="btn wide quiet" data-act="close">Cancel</button></div>'); },
     async "family-save"() { try { await api("PUT", "/v1/f/family", { name: val("famName") }); closeSheet(); toast("Saved"); await refresh(true); } catch (e) { $("#sheetErr").innerHTML = problem(e.message); } },
     async reports() { const p = { view: "reports", data: null }; S.stack.push(p); render(); window.scrollTo(0, 0); try { p.data = (await api("GET", "/v1/f/reports")).reports; } catch (e) { p.data = []; toast(e.message); } render(); },
     async "report-resolve"(el) { const p = S.stack[S.stack.length - 1]; try { await api("POST", "/v1/f/reports/" + el.dataset.id + "/resolve", { action: el.dataset.action }); toast(el.dataset.action === "remove" ? "Removed" : "Kept in the book"); p.data = (await api("GET", "/v1/f/reports")).reports; await refresh(true); } catch (e) { toast(e.message); } },
@@ -623,6 +624,16 @@
     if (el) { const fn = ACT[el.dataset.act]; if (fn) { ev.preventDefault(); fn(el); } return; }
     if (ev.target === sheetEl) closeSheet();
   });
+  // A bare surname ("Tokarski", "The Tokarski") reads oddly on the cover, so offer the full title in one tap.
+  function nameIdea(f) {
+    const slot = document.querySelector('.name-idea[data-for="' + f.id + '"]'); if (!slot) return;
+    const v = f.value.trim().replace(/\s+/g, " ");
+    const base = v.replace(/^the\s+/i, "").replace(/['\u2019]s$/i, "");
+    const idea = "The " + base + " Family";
+    const show = base && !/famil/i.test(v) && base.split(" ").length <= 3 && idea.length <= 60;
+    slot.innerHTML = show ? '<button type="button" class="btn small quiet" data-act="name-idea" data-for="' + f.id + '" data-v="' + esc(idea) + '">Use \u201C' + esc(idea) + '\u201D</button>' : "";
+  }
+  document.addEventListener("input", (ev) => { if (ev.target.id === "familyName" || ev.target.id === "famName") nameIdea(ev.target); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !sheetEl.hidden) closeSheet(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.creds && !S.stack.length && !S.busy) refresh(true); });
   window.addEventListener("resize", () => {});
