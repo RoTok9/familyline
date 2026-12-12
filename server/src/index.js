@@ -188,6 +188,8 @@ export class Family extends DurableObject {
   q(s, ...a) { return this.sql.exec(s, ...a).toArray(); }
   one(s, ...a) { return this.q(s, ...a)[0]; }
   meta(k) { const r = this.one("SELECT v FROM meta WHERE k=?", k); return r ? r.v : null; }
+  // A week keeps the wording it was answered under, even if the question list changes later.
+  qText(week) { return this.meta("q:" + week) || questionFor(week, Number(this.meta("seed"))); }
   setMeta(k, v) { this.sql.exec("INSERT OR REPLACE INTO meta VALUES(?,?)", k, String(v)); }
   objectionable(s) {
     const low = " " + String(s).toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
@@ -290,7 +292,7 @@ export class Family extends DurableObject {
         me: this.publicMember(me),
         members: this.q("SELECT * FROM members ORDER BY joined").filter((m) => !m.gone || this.one("SELECT 1 x FROM memories WHERE authorId=? LIMIT 1", m.id)).map((m) => this.publicMember(m)),
         blocked: this.q("SELECT blockedId FROM blocks WHERE memberId=?", me.id).map((r) => r.blockedId),
-        question: { week, text: questionFor(week, Number(this.meta("seed"))), answers: answers.length, answered: answers.some((a) => a.authorId === me.id) },
+        question: { week, text: this.qText(week), answers: answers.length, answered: answers.some((a) => a.authorId === me.id) },
         openReports: organizer ? this.one("SELECT COUNT(*) c FROM reports WHERE open=1").c : 0
       });
     }
@@ -489,17 +491,18 @@ export class Family extends DurableObject {
       const week = /^\d{4}-W\d{2}$/.test(url.searchParams.get("week") || "") ? url.searchParams.get("week") : weekKey();
       if (weekIndex(week) > weekIndex(weekKey())) return fail(404, "missing", "That week has not started yet.");
       const answers = this.q("SELECT * FROM answers WHERE week=? ORDER BY created", week).filter((a) => this.visible(me, "answer", a)).map((a) => ({ id: a.id, authorId: a.authorId, body: a.body, created: a.created, held: !!a.held }));
-      return out({ week, text: questionFor(week, Number(this.meta("seed"))), current: week === weekKey(), answers });
+      return out({ week, text: this.qText(week), current: week === weekKey(), answers });
     }
     if (p === "/questions" && M === "GET") {
       const seed = Number(this.meta("seed"));
       const weeks = this.q("SELECT week, COUNT(*) c FROM answers WHERE held=0 GROUP BY week ORDER BY week DESC");
-      return out({ weeks: weeks.map((w) => ({ week: w.week, text: questionFor(w.week, seed), answers: w.c })) });
+      return out({ weeks: weeks.map((w) => ({ week: w.week, text: this.qText(w.week), answers: w.c })) });
     }
     if (p === "/question/answer" && M === "POST") {
       const b = await body(), t = text(b.body, LIMITS.answer), week = weekKey();
       if (!t) return fail(400, "missing", "Write your answer first.");
       if (this.objectionable(t)) return fail(400, "words", "Some of that wording is not allowed here. Change it and try again.");
+      if (!this.meta("q:" + week)) this.setMeta("q:" + week, this.qText(week));
       const prior = this.one("SELECT id FROM answers WHERE week=? AND authorId=?", week, me.id);
       if (prior) this.sql.exec("UPDATE answers SET body=?, created=? WHERE id=?", t, now(), prior.id);
       else this.sql.exec("INSERT INTO answers VALUES(?,?,?,?,?,0)", randHex(8), week, me.id, t, now());
@@ -580,6 +583,34 @@ export class Family extends DurableObject {
       dirOps.push({ op: "register", code, familyId: this.meta("id"), kind: "login", memberId: target.id, expires: now() + 48 * 3600000 });
       return out({ code, name: target.name, hours: 48 });
     }
+    // ---- one person's pages: every photo, memory and word a member has added that this viewer may see
+    if (seg[0] === "members" && seg[1] && seg[2] === "added" && M === "GET") {
+      const who = this.one("SELECT * FROM members WHERE id=?", seg[1]);
+      if (!who) return fail(404, "missing", "That person is not in this family book.");
+      const res = { member: this.publicMember(who), photos: [], memories: [], words: [] };
+      if (this.one("SELECT 1 x FROM blocks WHERE memberId=? AND blockedId=?", me.id, who.id)) return out({ ...res, blocked: true });
+      const mems = new Map(this.q("SELECT * FROM memories").filter((m) => this.visible(me, "memory", m)).map((m) => [m.id, m]));
+      const boards = new Map(this.q("SELECT * FROM boards").filter((b) => this.visible(me, "board", b)).map((b) => [b.id, b]));
+      for (const ph of this.q("SELECT id, memoryId FROM photos WHERE authorId=? ORDER BY ord", who.id)) {
+        const m = mems.get(ph.memoryId); if (m) res.photos.push({ photo: ph.id, kind: "memory", openId: m.id, title: m.title, created: m.created });
+      }
+      for (const x of this.q("SELECT id, boardId, authorId, caption, created, held, (bytes IS NOT NULL) hasPhoto FROM pins WHERE authorId=?", who.id)) {
+        const bd = boards.get(x.boardId); if (!bd || !this.visible(me, "pin", x)) continue;
+        if (x.hasPhoto) res.photos.push({ photo: "pin:" + x.id, kind: "board", openId: bd.id, title: x.caption || bd.title, created: x.created });
+        else res.words.push({ kind: "note", id: x.id, openId: bd.id, where: bd.title, body: x.caption, created: x.created });
+      }
+      for (const sd of this.q("SELECT * FROM sides WHERE authorId=?", who.id)) {
+        const m = mems.get(sd.memoryId); if (m && this.visible(me, "side", sd)) res.words.push({ kind: "side", id: sd.id, openId: m.id, where: m.title, body: sd.body, created: sd.created });
+      }
+      for (const a of this.q("SELECT * FROM answers WHERE authorId=?", who.id)) {
+        if (this.visible(me, "answer", a)) res.words.push({ kind: "answer", id: a.id, openId: a.week, where: this.qText(a.week), body: a.body, created: a.created });
+      }
+      const newest = (a, b) => b.created - a.created;
+      res.photos.sort(newest); res.words.sort(newest);
+      res.photos = res.photos.slice(0, 400); res.words = res.words.slice(0, 300);
+      res.memories = [...mems.values()].filter((m) => m.authorId === who.id).sort(newest).slice(0, 300).map((m) => this.memoryCard(me, m));
+      return out(res);
+    }
     if (seg[0] === "members" && seg[1] && M === "POST") {
       if (!organizer) return fail(403, "organizer", "Only an organizer can do that.");
       const t = this.one("SELECT * FROM members WHERE id=? AND gone=0", seg[1]);
@@ -600,7 +631,7 @@ export class Family extends DurableObject {
         memories: this.q("SELECT * FROM memories ORDER BY year, month, day").filter((m) => this.visible(me, "memory", m)).map((m) => ({ title: m.title, year: m.year, month: m.month, day: m.day, story: m.story, addedBy: name(m.authorId), photos: this.q("SELECT id FROM photos WHERE memoryId=? ORDER BY ord", m.id).map((x) => x.id),
           sides: this.q("SELECT * FROM sides WHERE memoryId=? ORDER BY created", m.id).filter((s) => this.visible(me, "side", s)).map((s) => ({ by: name(s.authorId), text: s.body })) })),
         boards: this.q("SELECT * FROM boards ORDER BY created").filter((b) => this.visible(me, "board", b)).map((b) => ({ title: b.title, startedBy: name(b.authorId), completed: b.doneAt ? new Date(b.doneAt).toISOString() : null, pins: this.pinsOf(me, b.id).map((x) => ({ by: name(x.authorId), caption: x.caption, photo: x.hasPhoto ? x.id : null })) })),
-        questions: this.q("SELECT * FROM answers ORDER BY week, created").filter((a) => this.visible(me, "answer", a)).map((a) => ({ week: a.week, question: questionFor(a.week, seed), by: name(a.authorId), answer: a.body }))
+        questions: this.q("SELECT * FROM answers ORDER BY week, created").filter((a) => this.visible(me, "answer", a)).map((a) => ({ week: a.week, question: this.qText(a.week), by: name(a.authorId), answer: a.body }))
       });
     }
     if (p === "/me" && M === "DELETE") {

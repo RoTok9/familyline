@@ -117,6 +117,14 @@ try {
   r = await call("GET", "/v1/f/question?week=2999-W01", { auth: sam });
   ok(r.status === 404, "future weeks hidden");
 
+  // one person's pages
+  r = await call("GET", `/v1/f/members/${ruthId}/added`, { auth: sam });
+  ok(r.status === 200 && r.data.member.id === ruthId && r.data.words.some((w) => w.kind === "side" && w.openId === mem) && r.data.words.some((w) => w.kind === "answer" && w.body.includes("radio") && w.where.length > 10), "a person's page lists their sides and answers");
+  r = await call("GET", `/v1/f/members/${samId}/added`, { auth: ruth });
+  ok(r.status === 200 && Array.isArray(r.data.photos) && Array.isArray(r.data.memories) && r.data.memories.every((m) => m.authorId === samId), "a person's page lists their photos and memories");
+  r = await call("GET", "/v1/f/members/nobody/added", { auth: sam });
+  ok(r.status === 404, "a person's page needs a real member");
+
   // report: hides for the reporter, a second report holds it for everyone
   r = await call("POST", "/v1/f/report", { auth: sam, body: { kind: "side", targetId: side, reason: "unkind" } });
   ok(r.status === 200, "report a side");
@@ -214,6 +222,8 @@ try {
   r = await call("POST", "/v1/f/block", { auth: ruth, body: { memberId: samId } });
   r = await call("GET", "/v1/f/memories", { auth: ruth });
   ok(r.data.memories.length === 1 && r.data.memories[0].id === mem2, "blocked member's memories hidden");
+  r = await call("GET", `/v1/f/members/${samId}/added`, { auth: ruth });
+  ok(r.data.blocked === true && !r.data.photos.length && !r.data.memories.length && !r.data.words.length, "a blocked person's page is empty");
   r = await call("DELETE", `/v1/f/block/${samId}`, { auth: ruth });
   r = await call("GET", "/v1/f/memories", { auth: ruth });
   ok(r.data.memories.length === 2, "unblock restores them");

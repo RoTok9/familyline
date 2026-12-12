@@ -189,7 +189,7 @@
       (s.authorId !== S.st.me.id ? '<button class="link" data-act="report" data-kind="side" data-id="' + s.id + '">Report</button>' : "") + "</div></div>").join("");
     const body = '<article class="memory narrow">' + shots + "<h2>" + esc(m.title) + '</h2><p class="when"><span class="stamp plain">' + esc(longDate(m)) + "</span></p>" +
       (m.held ? '<p><span class="held">Reported. Hidden from the family until an organizer reviews it.</span></p>' : "") +
-      (m.story ? '<p class="story">' + esc(m.story) + "</p>" : "") + '<div class="byline" style="margin:1rem 0 0">Added by ' + who(m.authorId) + "<span>" + ago(m.created) + "</span></div>" +
+      (m.story ? '<p class="story">' + esc(m.story) + "</p>" : "") + '<div class="byline" style="margin:1rem 0 0">Added by <button class="link who-link" data-act="person" data-id="' + m.authorId + '">' + who(m.authorId) + "</button><span>" + ago(m.created) + "</span></div>" +
       '<div class="acts"><button class="btn small ' + (m.hearted ? "" : "quiet") + '" data-act="heart" aria-pressed="' + m.hearted + '">' + (m.hearted ? "Hearted" : "Heart this") + (m.hearts ? " (" + m.hearts + ")" : "") + "</button>" +
       (mine ? '<button class="btn small quiet" data-act="edit">Edit</button>' : "") + '<button class="btn small quiet" data-act="memory-more">More</button></div>' +
       '<section class="sides"><h3>' + (m.sideList.length ? "Other sides of this story" : "Were you there?") + '</h3><p class="hint">' + (m.sideList.length ? "Everyone remembers it a little differently." : "Add how you remember it. Every side is kept next to the original.") + "</p>" + sides +
@@ -433,7 +433,7 @@
   function viewFamily() {
     if (!S.st) return frame(S.err ? problem(S.err) + '<p style="margin-top:1rem"><button class="btn" data-act="retry">Try again</button></p>' : '<p class="busy">Finding your family</p>');
     const st = S.st, org = isOrganizer();
-    const people = st.members.filter((m) => !m.gone).map((m) => '<li data-ink="' + m.ink + '"><span class="seat">' + esc(m.name.slice(0, 1).toUpperCase()) + '</span><span class="n">' + esc(m.name) + (m.id === st.me.id ? " (you)" : "") + "<small>" + (m.role === "organizer" ? "Organizer" : "Member") + (st.blocked.includes(m.id) ? ", blocked by you" : "") + "</small></span>" +
+    const people = st.members.filter((m) => !m.gone).map((m) => '<li data-ink="' + m.ink + '"><button class="person" data-act="person" data-id="' + m.id + '"><span class="seat">' + esc(m.name.slice(0, 1).toUpperCase()) + '</span><span class="n">' + esc(m.name) + (m.id === st.me.id ? " (you)" : "") + "<small>" + (m.role === "organizer" ? "Organizer" : "Member") + (st.blocked.includes(m.id) ? ", blocked by you" : "") + '</small><small class="go">Photos and posts</small></span></button>' +
       (m.id !== st.me.id ? '<button class="btn small quiet" data-act="member" data-id="' + m.id + '">Options</button>' : "") + "</li>").join("");
     const size = [["standard", "Standard"], ["large", "Large"], ["largest", "Largest"]].map((s) => '<button data-act="size" data-size="' + s[0] + '" aria-pressed="' + (S.prefs.size === s[0]) + '">' + s[1] + "</button>").join("");
     const body = '<div class="narrow">' + problem(S.err) +
@@ -448,6 +448,31 @@
       '<p class="hint" style="margin-top:1.2rem;text-align:center">' + esc(LT.name) + " 1.0</p></div>";
     return frame(body, { title: "Family" });
   }
+  // ------------------------------------------------------------ one person: everything they added
+  function viewPerson(p) {
+    const m = member(p.id), d = p.data, mine = p.id === S.st.me.id;
+    if (!d) return frame(p.err ? problem(p.err) + '<p style="margin-top:1rem"><button class="btn" data-act="person-retry">Try again</button></p>' : '<p class="busy">Gathering their pages</p>', { back: true, title: m.name });
+    const n = { photos: d.photos.length, memories: d.memories.length, words: d.words.length };
+    const picks = [["photos", "Photos"], ["memories", "Memories"], ["words", "Words"]].map((t) => '<button data-act="person-show" data-show="' + t[0] + '" aria-pressed="' + (p.show === t[0]) + '">' + t[1] + '<span class="count">' + n[t[0]] + "</span></button>").join("");
+    const none = (what) => '<div class="empty"><h2>' + (mine ? "You have not added any " + what + " yet." : esc(m.name) + " has not added any " + what + " yet.") + "</h2></div>";
+    let body;
+    if (d.blocked) body = '<div class="empty"><h2>You blocked ' + esc(m.name) + ".</h2><p>Unblock them from Options on the Family tab to see what they added.</p></div>";
+    else if (p.show === "photos") body = n.photos ? '<div class="photogrid">' + d.photos.map((x) => '<button data-act="person-open" data-kind="' + x.kind + '" data-id="' + x.openId + '" aria-label="' + esc(x.title || "Photo") + '"><img alt="" data-photo="' + x.photo + '" data-size="thumb"></button>').join("") + "</div>" : none("photos");
+    else if (p.show === "memories") body = n.memories ? '<div class="prints">' + d.memories.map(printCard).join("") + "</div>" : none("memories");
+    else {
+      const label = (w) => w.kind === "side" ? "On \u201C" + esc(w.where) + "\u201D" : w.kind === "note" ? "Pinned to \u201C" + esc(w.where) + "\u201D" : esc(w.where);
+      const open = (w) => w.kind === "side" ? "Open the memory" : w.kind === "note" ? "Open the board" : "See every answer";
+      body = n.words ? '<div class="narrow">' + d.words.map((w) => '<div class="side" data-ink="' + m.ink + '"><span class="hint">' + label(w) + "</span><p>" + esc(w.body) + '</p><div class="foot"><span class="hint">' + ago(w.created) + '</span><button class="link" data-act="person-open" data-kind="' + (w.kind === "side" ? "memory" : w.kind === "note" ? "board" : "week") + '" data-id="' + w.openId + '">' + open(w) + "</button></div></div>").join("") + "</div>" : none("sides, answers or notes");
+    }
+    const head = '<div class="person-head" data-ink="' + m.ink + '"><span class="seat">' + esc(m.name.slice(0, 1).toUpperCase()) + "</span><div><h2>" + esc(m.name) + (mine ? " (you)" : "") + '</h2><p class="hint">' + (m.gone ? "No longer in the family book" : (m.role === "organizer" ? "Organizer" : "Member") + (m.joined ? ", in the book since " + ago(m.joined) : "")) + "</p></div></div>";
+    return frame(head + (d.blocked ? "" : '<div class="choices person-picks">' + picks + "</div>") + body, { back: true, title: m.name });
+  }
+  async function loadPerson(p) {
+    p.err = ""; p.data = null; render();
+    try { p.data = await api("GET", "/v1/f/members/" + p.id + "/added"); if (!p.data.photos.length && p.show === "photos") p.show = p.data.memories.length ? "memories" : p.data.words.length ? "words" : "photos"; }
+    catch (e) { p.err = e.message || "That did not load."; }
+    render();
+  }
   function viewReports(p) {
     const body = !p.data ? '<p class="busy">Getting reports</p>' : !p.data.length ? '<div class="empty"><h2>Nothing to review.</h2><p>When someone in your family reports something, it shows up here.</p></div>'
       : '<div class="narrow">' + p.data.map((r) => '<div class="card"><p class="hint">' + esc((REASONS.find((x) => x[0] === r.reason) || ["", "Reported"])[1]) + ". Reported by " + esc(r.reporter || "a member") + ", " + ago(r.created) + '</p><p style="margin:.5rem 0"><strong>' + esc(r.author) + (r.kind === "member" ? " (member)" : r.kind === "pin" ? " pinned:" : r.kind === "board" ? " started the board:" : " wrote:") + "</strong> " + esc(r.kind === "member" ? "" : r.preview) + "</p>" + (r.pinPhoto ? '<img alt="The reported photo" data-photo="pin:' + r.pinPhoto + '" data-size="thumb" style="max-width:12rem;width:100%;border-radius:.4rem;display:block;margin:.4rem 0">' : "") + (r.note ? '<p class="hint">Note: ' + esc(r.note) + "</p>" : "") +
@@ -461,7 +486,7 @@
     if (!S.creds) html = S.pre === "start" ? viewStart() : S.pre === "join" ? viewJoin() : S.pre === "signin" ? viewSignin() : viewWelcome();
     else {
       const top = S.stack[S.stack.length - 1];
-      if (top) html = top.view === "memory" ? viewMemory(top) : top.view === "compose" ? viewCompose() : top.view === "archive" ? viewArchive(top) : top.view === "week" ? viewWeek() : top.view === "reports" ? viewReports(top) : top.view === "board" ? viewBoard(top) : top.view === "boards-done" ? viewBoardsDone() : viewBook();
+      if (top) html = top.view === "memory" ? viewMemory(top) : top.view === "compose" ? viewCompose() : top.view === "archive" ? viewArchive(top) : top.view === "week" ? viewWeek() : top.view === "reports" ? viewReports(top) : top.view === "board" ? viewBoard(top) : top.view === "boards-done" ? viewBoardsDone() : top.view === "person" ? viewPerson(top) : viewBook();
       else html = S.tab === "week" ? viewWeek() : S.tab === "family" ? viewFamily() : S.tab === "boards" ? viewBoards() : viewBook();
     }
     // keep what someone is typing when the screen redraws
@@ -555,6 +580,10 @@
     async "answer-remove"(el) { try { await api("DELETE", "/v1/f/answers/" + el.dataset.id); toast("Removed"); const wk = S.week; S.week = await api("GET", "/v1/f/question" + (wk && !wk.current ? "?week=" + wk.week : "")); refresh(true); } catch (e) { toast(e.message); } },
     async archive() { const p = { view: "archive", data: null }; S.stack.push(p); render(); window.scrollTo(0, 0); try { p.data = (await api("GET", "/v1/f/questions")).weeks; } catch (e) { p.data = []; toast(e.message); } render(); },
     "week-open"(el) { S.stack.push({ view: "week" }); loadWeek(el.dataset.week); window.scrollTo(0, 0); },
+    person(el) { closeSheet(); const p = { view: "person", id: el.dataset.id, data: null, show: "photos" }; S.stack.push(p); window.scrollTo(0, 0); loadPerson(p); },
+    "person-retry"() { loadPerson(S.stack[S.stack.length - 1]); },
+    "person-show"(el) { const p = S.stack[S.stack.length - 1]; p.show = el.dataset.show; render(); },
+    "person-open"(el) { const k = el.dataset.kind; if (k === "memory") openMemory(el.dataset.id); else if (k === "board") openBoard(el.dataset.id); else { S.stack.push({ view: "week" }); loadWeek(el.dataset.id); window.scrollTo(0, 0); } },
     member(el) {
       const m = member(el.dataset.id), org = isOrganizer(), blocked = S.st.blocked.includes(m.id);
       sheet("<h2>" + esc(m.name) + '</h2><div class="stack">' + (org ? '<button class="btn wide quiet" data-act="code-for" data-id="' + m.id + '">Make a sign-in code for their new device</button><button class="btn wide quiet" data-act="organizer" data-id="' + m.id + '">' + (m.role === "organizer" ? "Remove as organizer" : "Make an organizer") + "</button>" : "") +

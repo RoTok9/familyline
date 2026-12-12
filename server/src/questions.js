@@ -1,4 +1,5 @@
-// One question a week, the same for everyone in a family.
+// One question a week, the same for everyone in a family. Every question is a warm one: nothing about loss, regret or hard times.
+// Replace a question in place (same position) so other weeks keep theirs.
 // Order is fixed; each family starts at a different point in the list.
 export const QUESTIONS = [
   "What is the first home you remember living in, and what did it smell like?",
@@ -12,7 +13,7 @@ export const QUESTIONS = [
   "What is the kindest thing someone in this family has done for you?",
   "What did your bedroom look like when you were ten?",
   "What holiday tradition do you hope never changes?",
-  "What was the hardest goodbye you ever said?",
+  "What is the happiest hello you remember, at a door, an airport or a driveway?",
   "What is a small moment from this past year you want to remember?",
   "Who was your best friend growing up, and what did you get up to?",
   "What did a normal Saturday look like when you were a kid?",
@@ -31,8 +32,8 @@ export const QUESTIONS = [
   "What is a saying in this family that outsiders would not understand?",
   "What was the best gift you ever received, and who gave it?",
   "What is something you believed as a child that turned out not to be true?",
-  "What was the most snow, rain or heat you ever lived through?",
-  "What is a mistake that taught you something you still use?",
+  "What is the best snow day, rainy day or summer day you remember?",
+  "What is something you were once terrible at and are good at now?",
   "Who in the family are you most like, and how?",
   "What game or sport did you play the most growing up?",
   "What was your wedding day, graduation day or another big day really like?",
@@ -42,23 +43,23 @@ export const QUESTIONS = [
   "What movie or show did we all watch together more than once?",
   "What is a time you laughed so hard you could not stop?",
   "What was the first trip you took without your parents?",
-  "What is a tradition from your childhood that we do not do anymore?",
+  "What is a tradition from your childhood that we should bring back?",
   "What did you do the summer you turned sixteen?",
-  "Who is someone no longer with us that you wish the younger ones had met?",
+  "Who in the family tells the best stories, and which one do you always ask for?",
   "What is the best surprise you ever pulled off, or had pulled on you?",
   "What was a time the whole family pulled together?",
   "What is a sound, sight or smell that means home to you?",
   "What is something you are glad you did even though you were scared?",
   "What was your neighborhood like growing up?",
-  "What is a photo you wish existed?",
+  "What is your favorite photo of this family, and what was happening just outside the frame?",
   "What do you hope this family is still doing twenty years from now?",
   "What was the first concert, game or big event you went to?",
-  "What chore did you hate most as a kid?",
+  "What did you love doing as a kid that you would still do today?",
   "What is one thing you want the next generation to know about you?",
   "What was the best birthday you ever had?",
   "What is a story about your parents that you love to tell?",
   "When did you feel most at home somewhere new?",
-  "What is a lesson you learned the hard way about money?",
+  "What is the best money you ever spent?",
   "What is the longest you ever stayed up, and what for?",
   "What from this week would you put in the family book?"
 ];
