@@ -55,7 +55,7 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 
 ## Screenshots (in store/app-store)
 
-1. iPhone: App Store Connect takes the 6.3 inch size (1206 x 2622), in store/app-store/iphone-6.3. The 6.9 inch originals (1320 x 2868) are alongside: iphone-1-book, iphone-2-memory, iphone-3-board, iphone-4-week, iphone-5-boards, iphone-6-your-side, iphone-7-welcome.
+1. iPhone: App Store Connect takes the 6.3 inch size (1206 x 2622), in store/app-store/iphone-6.3. The 6.9 inch originals (1320 x 2868) are alongside: iphone-1-book, iphone-2-memory, iphone-3-board, iphone-4-week, iphone-5-boards, iphone-6-your-side, iphone-7-welcome, iphone-8-person. Retake them all with tools/store_shots.py.
 2. iPad 13 inch, 2064 x 2752: ipad-1-book, ipad-2-memory, ipad-3-board, ipad-4-week, ipad-5-add.
 3. The pictures in them are drawings made for the listing (tools/sample_photos.py), and the Hartwell family is fictional.
 

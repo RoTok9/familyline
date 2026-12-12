@@ -46,8 +46,10 @@ memory(tom, "Hatteras, the year of the jellyfish", 2009, 8, None, "Seven days, o
 memory(lily, "Sunday pancakes", 2016, None, None, "Every Sunday the kitchen smelled like burnt butter and Dad sang the same two lines of the same song. I did not know that was the good part until I moved out.")
 m = memory(ruth, "Moving into Elm Street", 1978, 6, 12, "Your grandfather carried me over the threshold and then went straight back out for the lamp, because he did not trust the movers with it. We painted the kitchen yellow that same week.", ["house"])
 call("POST", f"/v1/f/memories/{m}/sides", {"body": "I learned to ride a bike on that driveway. The dent in the garage door is mine."}, ellen)
-call("POST", "/v1/f/question/answer", {"body": "Elm Street. Floor wax, and whatever your grandfather was burning on the stove."}, ruth)
-call("POST", "/v1/f/question/answer", {"body": "The apartment over the hardware store. It smelled like sawdust and coffee, and I thought every home did."}, tom)
+# These two answers were written for the "first home" question. Post them only when that is this family's question this week.
+if call("GET", "/v1/f/question", auth=ellen)["text"].startswith("What is the first home you remember"):
+    call("POST", "/v1/f/question/answer", {"body": "Elm Street. Floor wax, and whatever your grandfather was burning on the stove."}, ruth)
+    call("POST", "/v1/f/question/answer", {"body": "The apartment over the hardware store. It smelled like sawdust and coffee, and I thought every home did."}, tom)
 b1 = call("POST", "/v1/f/boards", {"title": "Every time we ended up in the water"}, lily)["id"]
 pin(tom, b1, "lake", "The canoe. I maintain it was the heron."); pin(ellen, b1, "beach", "Hatteras, before the jellyfish"); pin(ruth, b1, None, "Your grandfather and the dock at Lake Erie, 1961. No photo survives, thank goodness.")
 b2 = call("POST", "/v1/f/boards", {"title": "Ruth's kitchen, through the years"}, ellen)["id"]
@@ -57,5 +59,8 @@ pin(ellen, b2, "birthday", "Eighty candles"); pin(lily, b2, "house", "Where the 
 b3 = call("POST", "/v1/f/boards", {"title": "Things Dad says every single Thanksgiving"}, lily)["id"]
 pin(lily, b3, None, "Who wants to see how a real turkey is carved?"); pin(ellen, b3, None, "This is the best one yet. Every year."); pin(tom, b3, None, "I say it because it is true.")
 call("POST", f"/v1/f/boards/{b3}/done", auth=ellen)
+import os
+if os.environ.get("SEED_AUTH_OUT"):  # for tools/store_shots.py on a local server only; never point this at the live family
+    pathlib.Path(os.environ["SEED_AUTH_OUT"]).write_text(json.dumps({"code": code, "ellen": ellen, "tom": tom, "ruth": ruth, "lily": lily, "sam": sam}))
 print("Sample family ready on", API)
 print("Invite code for App Review:", code[:3] + "-" + code[3:6] + "-" + code[6:])

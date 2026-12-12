@@ -253,7 +253,9 @@ export class Family extends DurableObject {
       if (!familyName || !name) return fail(400, "missing", "Add your name and a name for your family book.");
       if (this.objectionable(familyName + " " + name)) return fail(400, "words", "Choose different wording for the names.");
       this.setMeta("id", b.familyId); this.setMeta("name", familyName); this.setMeta("code", b.code); this.setMeta("created", now());
-      this.setMeta("seed", crypto.getRandomValues(new Uint32Array(1))[0] % 1000);
+      // DEMO_QUESTION is a local-only variable (wrangler dev --var) so store screenshots can show a chosen question this week.
+      const demo = this.env && this.env.DEMO_QUESTION != null && this.env.DEMO_QUESTION !== "" ? Number(this.env.DEMO_QUESTION) : null;
+      this.setMeta("seed", demo == null || !(demo >= 0) ? crypto.getRandomValues(new Uint32Array(1))[0] % 1000 : (((demo - weekIndex(weekKey())) % 60) + 60) % 60);
       return json(this.creds(await this.addMember(name, "organizer")));
     }
     if (!this.meta("id")) return fail(404, "gone", "This family book no longer exists.");
