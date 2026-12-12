@@ -17,7 +17,7 @@ check(not any("SUPPORT_EMAIL" in t for t in site.values()), "support address is 
 words = re.compile(r"lorem ipsum|coming soon|\bTBD\b|\bTODO\b|\bFIXME\b|example\.com|under construction", re.I)
 hits = [n for n, t in {**site, "app.js": app, "config.js": cfg}.items() if words.search(t)]
 check(not hits, "no placeholder wording in the app or website" + (": " + ", ".join(hits) if hits else ""))
-check("paste the invite code" not in listing, "App Review notes carry the sample family's invite code (tools/seed_demo.py)")
+check("paste the invite code" not in listing and "sample family" in listing.lower(), "App Review notes point the reviewer at the sample family (its code lives in App Store Connect, not in this public repo)")
 
 # 2. every button does something
 acts = set(re.findall(r'data-act="([a-z0-9-]+)"', app)); handlers = set(re.findall(r'^\s{4}(?:async )?"?([a-z0-9-]+)"?\(', app[app.index("const ACT = {"):], re.M))

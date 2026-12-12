@@ -60,10 +60,12 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 
 ## App Review notes (paste into "Notes")
 
+The sample family (The Hartwell Family) is live on the server. Its invite code is kept only in the App Review notes in App Store Connect, because this repository is public: swap it in for SAMPLE-CODE when pasting.
+
 ```
 Family Line is a private family book. There is no username or password: an account is created on the device when someone starts or joins a family book, so no demo login is needed.
 
-A sample family with memories, boards and answers is ready to look through: tap "Join with an invite code", enter DEMO-CODE (paste the invite code printed by tools/seed_demo.py), type any name and tick the agreement box.
+A sample family with memories, boards and answers is ready to look through: tap "Join with an invite code", enter the sample family code SAMPLE-CODE, type any name and tick the agreement box.
 
 To review from scratch:
 1. Tap "Start a family book", enter any name and book name, tick the agreement box.
