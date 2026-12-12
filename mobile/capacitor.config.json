@@ -2,14 +2,14 @@
   "appId": "app.familyline.memories",
   "appName": "Family Line",
   "webDir": "www",
-  "backgroundColor": "#CF4500",
+  "backgroundColor": "#1E4B3C",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#CF4500"
+    "backgroundColor": "#1E4B3C"
   },
   "plugins": {
     "LocalNotifications": {
-      "iconColor": "#CF4500"
+      "iconColor": "#1E4B3C"
     },
     "Keyboard": {
       "resize": "native",
