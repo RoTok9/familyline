@@ -3,7 +3,7 @@
 # use the App Store Connect API key that is already there for Saturday Sweater (named "SaturdaySweaterASC").
 # Signing uses the distribution certificate and the "FamilyLineAppStore" profile stored in Codemagic
 # (Settings > Code signing identities). The profile was made in the Apple Developer portal for app.familyline.memories.
-# To build: push a tag that starts with ios-, or press Start new build on main in Codemagic.
+# To build: change the number in mobile/RELEASE and push to main, or press Start new build in Codemagic.
 workflows:
   ios-app-store:
     name: iOS to App Store Connect
@@ -19,10 +19,20 @@ workflows:
         LT_RELEASE: "1"
       node: 22
       xcode: latest
+    # A build starts by itself when mobile/RELEASE changes on main (or this file does). Bump the number in
+    # mobile/RELEASE and push: no website sign-in needed. "Start new build" in Codemagic still works too.
     triggering:
-      events: [tag]
+      events: [push, tag]
+      branch_patterns:
+        - pattern: main
+          include: true
       tag_patterns:
         - pattern: 'ios-*'
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'mobile/RELEASE'
     scripts:
       - name: Preflight (nothing unfinished, server and website live)
         script: python3 tools/preflight.py --live
@@ -46,5 +56,8 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        # The build lands in App Store Connect. Choosing it for review and pressing Submit stays a manual step.
-        submit_to_testflight: false
+        # Each build goes to TestFlight beta review and then to the outside testers in "Beta testers" by itself.
+        # (The internal group "RJ" gets every build automatically.) Sending a version to App Store review stays manual.
+        submit_to_testflight: true
+        beta_groups:
+          - Beta testers
