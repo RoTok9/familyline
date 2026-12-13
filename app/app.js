@@ -104,11 +104,11 @@
   function tourSteps() {
     const fam = S.st ? S.st.family.name : "your family book";
     return [
-      { icon: ICON.book, title: "Welcome to " + fam, say: "This is your family\u2019s private book. Only people with your invite code can open it." },
-      { icon: ICON.plus, title: "Memories, from every side", say: "Add a photo or a few and say what was happening. Then everyone who was there adds how they remember it." },
-      { icon: ICON.board, title: "Boards for anything", say: "Start a board like \u201CGram\u2019s best sleeping spots\u201D and let everyone pin photos and notes to it." },
-      { icon: ICON.week, title: "One question a week", say: "Every Monday the whole family gets the same question. The answers stay in the book." },
-      { icon: ICON.family, title: "Your family, all in one place", say: "The Family tab has your invite code to share. Tap a name there to see every photo and post from that person." }
+      { icon: ICON.book, title: "Welcome to " + fam, say: "So glad you\u2019re here! This is your family\u2019s own private book. Only the people you invite can see what\u2019s inside." },
+      { icon: ICON.plus, title: "Share a memory", say: "Pick a photo or two and tell the story behind it. Everyone who was there can add how they remember it, so you get the whole story." },
+      { icon: ICON.board, title: "Make a board for anything", say: "A board gathers photos around one idea, like \u201CGram\u2019s best sleeping spots\u201D or \u201CLake trips.\u201D Anyone in the family can pin to it." },
+      { icon: ICON.week, title: "A new question every Monday", say: "Each week the whole family gets one fun question. Answer it, read what everyone else said, and it all stays in the book." },
+      { icon: ICON.family, title: "Bring everyone in", say: "Your invite code is on the Family tab, ready to send to the people you love. Tap anyone\u2019s name there to see all their photos and posts." }
     ];
   }
   function viewTour() {
