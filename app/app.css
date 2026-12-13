@@ -263,3 +263,23 @@ input:focus, select:focus, textarea:focus { border-color: var(--spruce); outline
 .photogrid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (min-width: 700px) { .photogrid { grid-template-columns: repeat(4, 1fr); gap: 0.5rem; } }
 @media (min-width: 1100px) { .photogrid { grid-template-columns: repeat(5, 1fr); } }
+
+/* first-run tour */
+.tour .beads { display: flex; align-items: center; margin: 0 0 0.9rem; }
+.tour .beads i { width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 3px solid #fff; flex: none; display: block; }
+.tour .beads i.done { background: #fff; }
+.tour .beads i.on { background: var(--stamp); border-color: var(--stamp); }
+.tour .beads b { flex: 1; height: 3px; background: rgba(255,255,255,0.55); }
+.tour .step { font-family: var(--mono); font-size: 0.85rem; letter-spacing: 0.04em; margin-bottom: 2rem; }
+.tour .art { width: 5.4rem; height: 5.4rem; border-radius: 50%; background: #fff; color: var(--spruce-deep); display: grid; place-items: center; margin-bottom: 1.5rem; }
+.tour .art svg { width: 2.7rem; height: 2.7rem; }
+.tour h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2rem, 8.5vw, 2.8rem); line-height: 1.1; margin-bottom: 1rem; overflow-wrap: anywhere; }
+.tour .foot { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; }
+@media (max-height: 720px) {
+  .welcome.tour { padding-top: calc(var(--top) + 1.4rem); padding-bottom: calc(var(--bottom) + 1rem); }
+  .tour .step { margin-bottom: 1rem; }
+  .tour .art { width: 4rem; height: 4rem; margin-bottom: 0.9rem; }
+  .tour .art svg { width: 2rem; height: 2rem; }
+  .tour h1 { font-size: 1.75rem; margin-bottom: 0.6rem; }
+  .tour p.say { font-size: 1.12rem; margin-bottom: 1rem; }
+}

@@ -53,7 +53,18 @@ with sync_playwright() as p:
     pg.click("text=Join with an invite code"); pg.fill("#code", code[:3] + "-" + code[3:6] + "-" + code[6:]); pg.fill("#name", "Sam")
     pg.click("text=Join the book"); pg.wait_for_selector(".problem"); assert "Tick the box" in pg.inner_text(".problem")
     pg.screenshot(path=str(OUT / "p0-join.png"))
-    pg.check("#agree"); pg.click("text=Join the book"); pg.wait_for_selector(".empty"); pg.screenshot(path=str(OUT / "p0-empty.png"))
+    pg.check("#agree"); pg.click("text=Join the book"); pg.wait_for_selector(".tour"); pg.screenshot(path=str(OUT / "p0-tour-1.png"))
+    # the first-run tour: five steps, Back works, nothing scrolls sideways, and it ends in the book
+    assert "Step 1 of 5" in pg.inner_text(".tour") and "Welcome to" in pg.inner_text(".tour h1")
+    seen = [pg.inner_text(".tour h1")]
+    for n in range(2, 6):
+        pg.click(".tour button:has-text('Next')"); pg.wait_for_timeout(150); assert ("Step %d of 5" % n) in pg.inner_text(".tour"); seen.append(pg.inner_text(".tour h1"))
+        assert not pg.evaluate("document.documentElement.scrollWidth > innerWidth")
+    assert len(set(seen)) == 5 and pg.locator(".tour button:has-text('Next')").count() == 0
+    pg.screenshot(path=str(OUT / "p0-tour-5.png"))
+    pg.click(".tour button:has-text('Back')"); pg.wait_for_timeout(150); assert "Step 4 of 5" in pg.inner_text(".tour")
+    pg.click(".tour button:has-text('Next')"); pg.click(".tour button:has-text('Open the book')")
+    pg.wait_for_selector(".empty"); assert pg.locator(".tour").count() == 0; pg.screenshot(path=str(OUT / "p0-empty.png"))
     # add a memory with a photo through the UI
     pg.click("text=Add the first memory"); pg.fill("#title", "The canoe tipped at the lake"); pg.select_option("#year", "2009"); pg.select_option("#month", "7"); pg.select_option("#day", "4")
     pg.set_input_files("#pick", [str(PH / "lake.jpg")]); pg.wait_for_selector(".thumbs .t img")

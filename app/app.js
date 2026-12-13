@@ -100,6 +100,29 @@
   }
 
   // ------------------------------------------------------------ views before sign-in
+  // ------------------------------------------------------------ first-run tour (five short steps, shown once after starting or joining)
+  function tourSteps() {
+    const fam = S.st ? S.st.family.name : "your family book";
+    return [
+      { icon: ICON.book, title: "Welcome to " + fam, say: "This is your family\u2019s private book. Only people with your invite code can open it." },
+      { icon: ICON.plus, title: "Memories, from every side", say: "Add a photo or a few and say what was happening. Then everyone who was there adds how they remember it." },
+      { icon: ICON.board, title: "Boards for anything", say: "Start a board like \u201CGram\u2019s best sleeping spots\u201D and let everyone pin photos and notes to it." },
+      { icon: ICON.week, title: "One question a week", say: "Every Monday the whole family gets the same question. The answers stay in the book." },
+      { icon: ICON.family, title: "Your family, all in one place", say: "The Family tab has your invite code to share. Tap a name there to see every photo and post from that person." }
+    ];
+  }
+  function viewTour() {
+    const steps = tourSteps(), i = Math.min(S.tour.i, steps.length - 1), st = steps[i], last = i === steps.length - 1;
+    const beads = steps.map((x, k) => (k ? "<b></b>" : "") + '<i class="' + (k === i ? "on" : k < i ? "done" : "") + '"></i>').join("");
+    const firstMemory = last && S.tour.fresh && S.memories && !S.memories.length;
+    return '<div class="welcome tour"><div class="inner"><div class="beads" aria-hidden="true">' + beads + '</div><p class="step">Step ' + (i + 1) + " of " + steps.length + '</p>' +
+      '<div class="art">' + st.icon + "</div><h1>" + esc(st.title) + '</h1><p class="say">' + esc(st.say) + "</p></div>" +
+      '<div class="inner stack">' + (last
+        ? (firstMemory ? '<button class="btn wide first" data-act="tour-done" data-then="compose">Add the first memory</button><button class="btn wide quiet" data-act="tour-done">Open the book</button>' : '<button class="btn wide first" data-act="tour-done">Open the book</button>')
+        : '<button class="btn wide first" data-act="tour-next">Next</button>') +
+      '<div class="foot">' + (i ? '<button class="link" data-act="tour-back">Back</button>' : "<span></span>") + (last ? "" : '<button class="link" data-act="tour-done">Skip</button>') + "</div></div></div>";
+  }
+
   function viewWelcome() {
     return '<div class="welcome"><div class="inner"><div class="mark">Family Line</div><div class="table"></div>' +
       '<div class="seats">' + INKS.slice(1, 7).map((i) => '<i data-ink="' + i + '"></i>').join("") + "</div>" +
@@ -443,7 +466,7 @@
       '<div class="card"><h2 class="section-title">Text size</h2><div class="choices">' + size + "</div></div>" +
       '<div class="card"><h2 class="section-title">Weekly reminder</h2><p class="hint">' + (S.prefs.remind ? "On. You get a reminder each Monday evening when the new question is ready." : "Get a reminder each Monday evening when the new question is ready.") + '</p><p style="margin-top:.7rem"><button class="btn quiet" data-act="remind">' + (S.prefs.remind ? "Turn off the reminder" : "Turn on the reminder") + "</button></p></div>" +
       '<div class="card list-links"><button class="link" data-act="me-edit">Change my name or ink color</button><button class="link" data-act="my-code">Move to a new phone or tablet</button>' + (org ? '<button class="link" data-act="family-rename">Rename the family book</button>' : "") +
-      '<button class="link" data-act="open" data-url="terms.html">Terms and family rules</button><button class="link" data-act="open" data-url="privacy.html">Privacy</button><button class="link" data-act="open" data-url="support.html">Help and contact</button>' +
+      '<button class="link" data-act="tour">How Family Line works</button><button class="link" data-act="open" data-url="terms.html">Terms and family rules</button><button class="link" data-act="open" data-url="privacy.html">Privacy</button><button class="link" data-act="open" data-url="support.html">Help and contact</button>' +
       '<button class="link" style="color:var(--warn)" data-act="delete">Delete my account</button></div>' +
       '<p class="hint" style="margin-top:1.2rem;text-align:center">' + esc(LT.name) + " 1.0</p></div>";
     return frame(body, { title: "Family" });
@@ -484,6 +507,7 @@
   function render() {
     let html;
     if (!S.creds) html = S.pre === "start" ? viewStart() : S.pre === "join" ? viewJoin() : S.pre === "signin" ? viewSignin() : viewWelcome();
+    else if (S.tour && S.st) html = viewTour();
     else {
       const top = S.stack[S.stack.length - 1];
       if (top) html = top.view === "memory" ? viewMemory(top) : top.view === "compose" ? viewCompose() : top.view === "archive" ? viewArchive(top) : top.view === "week" ? viewWeek() : top.view === "reports" ? viewReports(top) : top.view === "board" ? viewBoard(top) : top.view === "boards-done" ? viewBoardsDone() : top.view === "person" ? viewPerson(top) : viewBook();
@@ -523,19 +547,23 @@
     pre(el) { go(() => { S.pre = el.dataset.to; }); },
     open(el) { const url = LT.site + "/" + el.dataset.url; if (native && Plug.Browser) Plug.Browser.open({ url }); else window.open(url, "_blank"); },
     close() { closeSheet(); },
+    tour() { closeSheet(); S.tour = { i: 0 }; render(); window.scrollTo(0, 0); },
+    "tour-next"() { S.tour.i++; render(); window.scrollTo(0, 0); },
+    "tour-back"() { S.tour.i = Math.max(0, S.tour.i - 1); render(); window.scrollTo(0, 0); },
+    "tour-done"(el) { S.tour = null; if (el.dataset.then === "compose") return ACT.compose(el); render(); window.scrollTo(0, 0); },
     "name-idea"(el) { const f = $("#" + el.dataset.for); if (f) { f.value = el.dataset.v; nameIdea(f); } },
     retry() { S.err = ""; render(); refresh(); if (S.tab === "week") loadWeek(); if (S.tab === "boards") loadBoards(); },
     async create() {
       const name = val("name"), familyName = val("familyName"), agreed = $("#agree").checked;
       if (!name || !familyName) { S.err = "Add your name and a name for the book."; return render(); }
       if (!agreed) { S.err = "Tick the box to agree to the terms and family rules."; return render(); }
-      await run("create", async () => { const c = await api("POST", "/v1/families", { name, familyName, agreed }); S.busy = false; await enter(c); });
+      await run("create", async () => { const c = await api("POST", "/v1/families", { name, familyName, agreed }); S.busy = false; S.tour = { i: 0, fresh: true }; await enter(c); });
     },
     async join() {
       const name = val("name"), code = val("code"), agreed = $("#agree").checked;
       if (!code || !name) { S.err = "Enter the invite code and your name."; return render(); }
       if (!agreed) { S.err = "Tick the box to agree to the terms and family rules."; return render(); }
-      await run("join", async () => { const c = await api("POST", "/v1/join", { name, code, agreed }); S.busy = false; await enter(c); });
+      await run("join", async () => { const c = await api("POST", "/v1/join", { name, code, agreed }); S.busy = false; S.tour = { i: 0 }; await enter(c); });
     },
     async signin() {
       const code = val("code");
