@@ -61,6 +61,8 @@ Organizers can remove anything from the book. Anyone can report or block, and yo
 
 ## App Review notes (paste into "Notes")
 
+The same steps also go in TestFlight > Test Information > Beta App Review Information > Review Notes. Beta review rejected build 7 under Guideline 2.1(a) when that box was empty.
+
 The sample family (The Hartwell Family) is live on the server. Its invite code is kept only in the App Review notes in App Store Connect, because this repository is public: swap it in for SAMPLE-CODE when pasting.
 
 ```
