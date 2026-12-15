@@ -16,4 +16,6 @@ Adding an app:
 3. Add its screens to `ui/hub.js` and its accent colour to `ui/hub.css`.
 4. Run `python3 tools/build_hub.py`, then `npm test` in `hub/`.
 
-Family Line is the first app: open reports (look, hold, decide), family book totals, and the stored-photo check.
+Family Line is the first app: open reports (look, hold, decide), family book totals, the stored-photo check, and its App Store tab.
+
+The App Store tab talks to Apple's App Store Connect API with the team key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` repository secrets). It shows the App Store version, recent builds with their review state, and testers. It can put a build on the version and, with the hub key, invite a tester. Sending a version to App Store review is left to Apple's site on purpose.

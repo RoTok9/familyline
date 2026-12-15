@@ -1,6 +1,7 @@
 // End-to-end checks for the hub against a local Family Line server. Run: npm test (starts and stops both servers itself).
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, verify } from "node:crypto";
+import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 const sha256 = (u8) => createHash("sha256").update(u8).digest("hex");
 const FL = "http://127.0.0.1:8792", HUB = "http://127.0.0.1:8793", KEY = "test-hub-key";
@@ -13,9 +14,53 @@ const start = (dir, port, vars) => {
   return p;
 };
 const here = new URL(".", import.meta.url).pathname;
+
+// A stand-in for Apple's App Store Connect API. It only answers requests whose token is signed by the test key, the way Apple checks the real one.
+const ASC = "http://127.0.0.1:8794", APPLE_APP = "6846268507";
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const P8 = privateKey.export({ type: "pkcs8", format: "pem" }).replace(/\r?\n/g, "");
+const apple = { versionBuild: "bld-000008", newestRejected: false, calls: 0, goodTokens: 0, testers: { "grp-000001": [{ email: "rj@example.com", firstName: "RJ", state: "INSTALLED" }], "grp-000002": [{ email: "first@example.com", firstName: "Lee", lastName: "S", state: "INVITED" }] } };
+const tokenOk = (auth) => {
+  try {
+    const [h, b, sig] = String(auth || "").replace(/^Bearer /, "").split(".");
+    const head = JSON.parse(Buffer.from(h, "base64url")), body = JSON.parse(Buffer.from(b, "base64url")), t = Date.now() / 1000;
+    return head.alg === "ES256" && head.kid === "TESTKEY123" && head.typ === "JWT" && body.iss === "test-issuer-id" && body.aud === "appstoreconnect-v1" && body.exp > t && body.exp - body.iat <= 1200 &&
+      verify("sha256", Buffer.from(h + "." + b), { key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"));
+  } catch { return false; }
+};
+const appleBuild = (n, uploaded) => ({ type: "builds", id: "bld-" + String(n).padStart(6, "0"), attributes: { version: String(n), uploadedDate: uploaded, processingState: "VALID", expired: false },
+  relationships: { buildBetaDetail: { data: { type: "buildBetaDetails", id: "bbd-" + n } }, betaAppReviewSubmission: { data: n === 10 && !apple.newestRejected ? null : { type: "betaAppReviewSubmissions", id: "sub-" + n } } } });
+const appleSrv = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    apple.calls++;
+    const send = (status, data) => { res.writeHead(status, { "content-type": "application/json" }); res.end(data === undefined ? "" : JSON.stringify(data)); };
+    if (!tokenOk(req.headers.authorization)) return send(401, { errors: [{ title: "NOT_AUTHORIZED", detail: "bad token" }] });
+    apple.goodTokens++;
+    const u = new URL(req.url, ASC), p = u.pathname, body = raw ? JSON.parse(raw) : null;
+    const builds = [appleBuild(10, "2026-12-15T04:03:00Z"), appleBuild(8, "2026-12-13T03:27:00Z"), appleBuild(7, "2026-12-13T02:46:00Z")];
+    if (req.method === "GET" && p === `/v1/apps/${APPLE_APP}/appStoreVersions`) return send(200, { data: [{ type: "appStoreVersions", id: "ver-000001", attributes: { versionString: "1.0.0", appVersionState: "PREPARE_FOR_SUBMISSION", appStoreState: "PREPARE_FOR_SUBMISSION", releaseType: "MANUAL" }, relationships: { build: { data: { type: "builds", id: apple.versionBuild } } } }], included: [builds.find((b) => b.id === apple.versionBuild)] });
+    if (req.method === "GET" && p === "/v1/builds" && u.searchParams.get("filter[app]") === APPLE_APP) return send(200, { data: builds, included: [
+      { type: "buildBetaDetails", id: "bbd-10", attributes: { internalBuildState: "IN_BETA_TESTING", externalBuildState: apple.newestRejected ? "BETA_REJECTED" : "IN_BETA_TESTING" } }, { type: "buildBetaDetails", id: "bbd-8", attributes: { internalBuildState: "IN_BETA_TESTING", externalBuildState: "IN_BETA_TESTING" } },
+      { type: "buildBetaDetails", id: "bbd-7", attributes: { internalBuildState: "IN_BETA_TESTING", externalBuildState: "BETA_REJECTED" } }, { type: "betaAppReviewSubmissions", id: "sub-10", attributes: { betaReviewState: "REJECTED" } },
+      { type: "betaAppReviewSubmissions", id: "sub-8", attributes: { betaReviewState: "APPROVED" } }, { type: "betaAppReviewSubmissions", id: "sub-7", attributes: { betaReviewState: "REJECTED" } }] });
+    if (req.method === "GET" && p === `/v1/apps/${APPLE_APP}/betaGroups`) return send(200, { data: [{ type: "betaGroups", id: "grp-000001", attributes: { name: "RJ", isInternalGroup: true } }, { type: "betaGroups", id: "grp-000002", attributes: { name: "Beta testers", isInternalGroup: false } }] });
+    const g = p.match(/^\/v1\/betaGroups\/(grp-\d+)\/betaTesters$/);
+    if (req.method === "GET" && g) return send(200, { data: (apple.testers[g[1]] || []).map((t, i) => ({ type: "betaTesters", id: "tst-" + i, attributes: t })) });
+    if (req.method === "PATCH" && p === "/v1/appStoreVersions/ver-000001/relationships/build" && body.data.type === "builds") { apple.versionBuild = body.data.id; return send(204); }
+    if (req.method === "POST" && p === "/v1/betaTesters") {
+      const a = body.data.attributes, gid = body.data.relationships.betaGroups.data[0].id;
+      if (apple.testers[gid].some((t) => t.email === a.email)) return send(409, { errors: [{ title: "ENTITY_ERROR", detail: "This tester is already in the group." }] });
+      apple.testers[gid].push({ ...a, state: "INVITED" }); return send(201, { data: { type: "betaTesters", id: "tst-new", attributes: a } });
+    }
+    send(404, { errors: [{ detail: "not found: " + req.method + " " + p }] });
+  });
+});
+await new Promise((r) => appleSrv.listen(8794, "127.0.0.1", r));
 const flSrv = start(here + "../../server", 8792, ["ADMIN_KEY:" + KEY]);
-const hubSrv = start(here + "..", 8793, ["FAMILYLINE_URL:" + FL, "FAMILYLINE_ADMIN_KEY:" + KEY]);
-const stop = () => { for (const s of [flSrv, hubSrv]) try { s.kill("SIGTERM"); } catch {} };
+const hubSrv = start(here + "..", 8793, ["FAMILYLINE_URL:" + FL, "FAMILYLINE_ADMIN_KEY:" + KEY, "ASC_API_URL:" + ASC, "ASC_KEY_ID:TESTKEY123", "ASC_ISSUER_ID:test-issuer-id", "ASC_KEY_P8:" + P8]);
+const stop = () => { for (const s of [flSrv, hubSrv]) try { s.kill("SIGTERM"); } catch {} try { appleSrv.close(); } catch {} };
 
 let jar = "";
 const fl = async (method, path, { auth, body, raw, headers = {} } = {}) => {
@@ -95,6 +140,7 @@ try {
   const a = r.data.apps[0];
   ok(r.status === 200 && a.id === "familyline" && a.up && a.connected && a.attention === 1 && a.oldest > 0 && a.facts[0][1] === 1 && r.data.window === "Test window", "home shows Family Line running with one report waiting");
   ok(r.data.recent.some((e) => e.text === "Signed in" && e.window === "Test window"), "home shows the latest activity");
+  ok(a.store && a.store.number === "1.0.0" && a.store.state === "PREPARE_FOR_SUBMISSION" && a.store.build === "8" && a.needs.length === 1 && a.needs[0].tab === "reports", "home shows the App Store version and nothing waiting at Apple");
 
   // Family Line through the hub
   r = await hub("GET", "/api/app/familyline/queue");
@@ -139,6 +185,37 @@ try {
   ok(texts.includes("Put on hold: Memory in The Reviews") && texts.includes("Removed for good: Memory in The Reviews") && texts.includes("Checked stored photos: The Reviews"), "the activity log records each action");
   ok(r.data.entries.find((e) => e.text.startsWith("Removed")).confirmed === 1 && r.data.entries.find((e) => e.text.startsWith("Put on hold")).confirmed === 0 && r.data.entries.every((e) => e.window === "Test window"), "the log shows which actions were confirmed with the key, and from which window");
   ok(!JSON.stringify(r.data).includes(KEY), "the key never appears in the log");
+
+  // the App Store, through Apple's API
+  r = await hub("GET", "/api/app/familyline/appstore", null, { cookie: "" });
+  ok(r.status === 401, "no App Store data without signing in");
+  r = await hub("GET", "/api/app/familyline/appstore");
+  const st0 = r.data;
+  ok(r.status === 200 && st0.version.number === "1.0.0" && st0.version.build === "8" && st0.version.release === "MANUAL" && st0.builds.length === 3 && st0.builds[0].number === "10" && st0.builds[0].external === "IN_BETA_TESTING" && st0.builds[2].review === "REJECTED", "the App Store version and builds come back tidy");
+  ok(st0.groups.length === 2 && st0.groups[0].internal && !st0.groups[1].internal && st0.groups[1].testers[0].email === "first@example.com" && st0.groups[1].testers[0].state === "INVITED", "tester groups and their testers come back");
+  ok(apple.goodTokens > 0 && apple.goodTokens === apple.calls, "every call to Apple carried a token Apple's check accepts");
+  const before = apple.calls; await hub("GET", "/api/app/familyline/appstore");
+  ok(apple.calls === before, "a second look within half a minute does not ask Apple again");
+  r = await hub("POST", "/api/app/familyline/usebuild", { versionId: st0.version.id, buildId: "../x", label: "10" });
+  ok(r.status === 400, "a malformed build id never reaches Apple");
+  r = await hub("POST", "/api/app/familyline/usebuild", { versionId: st0.version.id, buildId: st0.builds[0].id, label: "10" });
+  ok(r.status === 200 && apple.versionBuild === "bld-000010", "a build can be put on the App Store version");
+  r = await hub("GET", "/api/app/familyline/appstore");
+  ok(r.data.version.build === "10", "and the change shows straight away");
+  r = await hub("POST", "/api/app/familyline/tester", { groupId: st0.groups[1].id, email: "new@example.com", label: "Beta testers" });
+  ok(r.status === 401 && apple.testers["grp-000002"].length === 1, "adding a tester without the key is refused");
+  r = await hub("POST", "/api/app/familyline/tester", { groupId: st0.groups[1].id, email: "not an email", key: KEY });
+  ok(r.status === 400, "a bad email never reaches Apple");
+  r = await hub("POST", "/api/app/familyline/tester", { groupId: st0.groups[1].id, email: "new@example.com", firstName: "Nia", key: KEY, label: "Beta testers" });
+  ok(r.status === 200 && apple.testers["grp-000002"].some((t) => t.email === "new@example.com" && t.firstName === "Nia"), "adding a tester with the key goes to Apple");
+  r = await hub("POST", "/api/app/familyline/tester", { groupId: st0.groups[1].id, email: "new@example.com", key: KEY, label: "Beta testers" });
+  ok(r.status === 409 && r.data.message.includes("already in the group"), "Apple's own refusal is passed back in words");
+  r = await hub("GET", "/api/log?limit=6");
+  ok(r.data.entries.some((e) => e.text === "Set the App Store version to use build 10" && e.confirmed === 0) && r.data.entries.some((e) => e.text === "Added a tester to Beta testers: new@example.com" && e.confirmed === 1), "App Store actions are in the activity log");
+  apple.newestRejected = true;
+  await hub("POST", "/api/app/familyline/usebuild", { versionId: st0.version.id, buildId: st0.builds[1].id, label: "8" });
+  r = await hub("GET", "/api/home");
+  ok(r.data.apps[0].needs.some((n) => n.text === "Apple rejected build 10 in beta review" && n.tab === "store") && r.data.apps[0].attention === 1, "a beta review rejection shows up on the home screen");
 
   // sign out, then too many tries
   r = await hub("DELETE", "/api/session", {});

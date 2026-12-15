@@ -20,6 +20,27 @@
     memory: "Deletes this memory with its photos and everyone's sides.", side: "Deletes this side of the memory.", answer: "Deletes this answer.",
     board: "Deletes this board and every pin on it.", pin: "Deletes this pin.", member: "Takes this person out of the family book. They can no longer open it. What they added stays."
   };
+  const VSTATE = { PREPARE_FOR_SUBMISSION: "Not submitted yet", READY_FOR_REVIEW: "Ready to submit", WAITING_FOR_REVIEW: "Waiting for review", IN_REVIEW: "In review", PENDING_DEVELOPER_RELEASE: "Approved, waiting for you to release",
+    PENDING_APPLE_RELEASE: "Approved, waiting for Apple to release", PROCESSING_FOR_DISTRIBUTION: "Approved, going live", READY_FOR_DISTRIBUTION: "Live on the App Store", READY_FOR_SALE: "Live on the App Store", REJECTED: "Sent back by Apple",
+    METADATA_REJECTED: "Listing sent back by Apple", DEVELOPER_REJECTED: "Pulled back by you", INVALID_BINARY: "Build not accepted", ACCEPTED: "Accepted", WAITING_FOR_EXPORT_COMPLIANCE: "Waiting on export compliance" };
+  const VTONE = { READY_FOR_DISTRIBUTION: "good", READY_FOR_SALE: "good", PENDING_DEVELOPER_RELEASE: "good", PENDING_APPLE_RELEASE: "good", ACCEPTED: "good", WAITING_FOR_REVIEW: "warn", IN_REVIEW: "warn", REJECTED: "bad", METADATA_REJECTED: "bad", INVALID_BINARY: "bad" };
+  const TSTATE = { INVITED: "Invited", ACCEPTED: "Accepted", INSTALLED: "Installed", NOT_INVITED: "Not invited yet", REVOKED: "Removed" };
+  const plain = (s) => { s = String(s || "").toLowerCase().replace(/_/g, " "); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
+  const vstate = (st) => VSTATE[st] || plain(st) || "Unknown";
+  function buildState(b) {
+    if (b.expired) return ["Expired", ""];
+    if (b.processing && b.processing !== "VALID") return b.processing === "PROCESSING" ? ["Processing at Apple", ""] : ["Not accepted by Apple", "bad"];
+    const e = b.external;
+    if (e === "BETA_REJECTED" || b.review === "REJECTED") return ["Rejected in beta review", "bad"];
+    if (e === "IN_BETA_TESTING") return ["Testers have it", "good"];
+    if (e === "BETA_APPROVED" || e === "READY_FOR_BETA_TESTING") return ["Approved for testers", "good"];
+    if (e === "WAITING_FOR_BETA_REVIEW" || b.review === "WAITING_FOR_REVIEW") return ["Waiting for beta review", "warn"];
+    if (e === "IN_BETA_REVIEW" || b.review === "IN_REVIEW") return ["In beta review", "warn"];
+    if (e === "READY_FOR_BETA_SUBMISSION") return ["Not sent to outside testers", ""];
+    if (e === "MISSING_EXPORT_COMPLIANCE") return ["Needs export compliance", "warn"];
+    if (e === "PROCESSING") return ["Processing at Apple", ""];
+    return [plain(e) || "Uploaded", ""];
+  }
   const narrow = () => window.matchMedia("(max-width: 760px)").matches;
   const many = (n, one, more) => n + " " + (n === 1 ? one : more);
   const ago = (ts) => {
@@ -38,7 +59,7 @@
   const rkey = (r) => r.familyId + ":" + r.id;
 
   const S = { ready: true, signedIn: null, window: "", err: "", busy: false, view: "home", tab: "reports", home: null, queue: null, pick: null, page: 0, decide: null, zoom: null,
-    fams: null, famSort: "bytes", famPage: 0, verify: {}, log: null, logTrail: [], toast: "", install: null, loadErr: "" };
+    fams: null, famSort: "bytes", famPage: 0, verify: {}, store: null, storeErr: "", addTester: null, log: null, logTrail: [], toast: "", install: null, loadErr: "" };
 
   async function api(method, path, body) {
     let r, data = {};
@@ -63,6 +84,7 @@
       else if (q.status !== 401) S.loadErr = "Family Line did not answer. Its key may not be set for the hub yet.";
     }
     if (S.view === "familyline" && S.tab === "families" && !S.fams) await loadFams();
+    if (S.view === "familyline" && S.tab === "store") await loadStore(false);
     if (S.view === "activity" && !S.log) await loadLog(0);
     render();
   }
@@ -74,6 +96,10 @@
       list = list.concat(r.data.families); after = r.data.next; pages++;
     } while (after && pages < 20);
     if (okAll) S.fams = { list, capped: !!after, at: Date.now() }; else S.loadErr = "Family Line did not answer. Its key may not be set for the hub yet.";
+  }
+  async function loadStore(fresh) {
+    const r = await fl("GET", "appstore" + (fresh ? "?fresh=1" : ""));
+    if (r.ok) { S.store = r.data; S.storeErr = ""; } else if (r.status !== 401) { S.storeErr = r.data.message || "Apple did not answer."; S.storeSetup = r.data.error === "setup"; }
   }
   async function loadLog(before) {
     const r = await api("GET", "/api/log?limit=" + (narrow() ? 10 : short() ? 5 : 7) + (before ? "&before=" + before : ""));
@@ -109,14 +135,15 @@
   function vHome() {
     const h = S.home;
     if (!h) return S.loadErr ? problem(S.loadErr) : loading("Checking on everything");
-    const total = attention(), waiting = h.apps.filter((x) => x.attention), first = waiting[0];
+    const total = attention(), all = h.apps.flatMap((a) => (a.needs || []).map((n) => ({ ...n, app: a }))), first = all[0];
     const oldest = Math.min(...h.apps.filter((x) => x.oldest).map((x) => x.oldest));
     const needs = total
-      ? '<section class="glass sheen needs due"><div class="ring">' + ICON.wait + '</div><div class="grow"><p class="big">' + esc(waiting.length === 1 ? many(total, first.attentionWords[0], first.attentionWords[1]) + " in " + first.name : total + " things waiting across " + waiting.length + " apps") + "</p>" +
-        (isFinite(oldest) ? '<p class="soft">' + esc(due(oldest).text) + ". Reports get an answer within 24 hours.</p>" : "") + '</div><button class="btn" data-act="open-app" data-app="' + first.id + '">Review</button></section>'
+      ? '<section class="glass sheen needs due"><div class="ring">' + ICON.wait + '</div><div class="grow"><p class="big">' + esc(first.text + " in " + first.app.name + (all.length > 1 ? ", and " + (all.length - 1) + " more" : "")) + "</p>" +
+        (isFinite(oldest) ? '<p class="soft">' + esc(due(oldest).text) + ". Reports get an answer within 24 hours.</p>" : "") + '</div><button class="btn" data-act="open-app" data-app="' + first.app.id + '" data-tab="' + first.tab + '">Review</button></section>'
       : '<section class="glass sheen needs calm"><div class="ring">' + ICON.ok + '</div><div class="grow"><p class="big">Nothing needs you right now</p><p class="soft">Checked ' + esc(ago(h.now)) + ".</p></div></section>";
     const cards = h.apps.map((a) => '<section class="glass sheen appcard app-' + a.id + '"><div class="top"><div><h2>' + esc(a.name) + '</h2><p class="soft">' + esc(a.what) + "</p></div>" + statusChip(a) + "</div>" +
       (a.facts ? '<div class="facts">' + a.facts.map((f) => '<div class="fact"><b>' + esc(f[1]) + "</b><span>" + esc(f[0]) + "</span></div>").join("") + "</div>" : '<p class="soft facts">No numbers yet.</p>') +
+      (a.store ? '<p class="soft storeline">App Store: version ' + esc(a.store.number) + ", " + esc(vstate(a.store.state).toLowerCase()) + (a.store.build ? ", build " + esc(a.store.build) : "") + ".</p>" : a.storeError ? '<p class="soft storeline">App Store: Apple did not answer just now.</p>' : "") +
       '<button class="btn" data-act="open-app" data-app="' + a.id + '">Open ' + esc(a.name) + "</button></section>").join("");
     return needs + '<div class="homegrid"><div class="apps">' + cards + '<p class="next">More apps plug in here as each one gets an admin connection.</p></div>' +
       '<section class="glass panel"><div class="ph"><h2>Latest activity</h2><button class="link" data-act="go" data-view="activity">All activity</button></div>' + feed(h.recent) + "</section></div>";
@@ -191,6 +218,26 @@
       (pages > 1 ? '<div class="pager"><button class="btn quiet small" data-act="fam-page" data-d="-1"' + (S.famPage ? "" : " disabled") + ">Previous</button><span>Page " + (S.famPage + 1) + " of " + pages + '</span><button class="btn quiet small" data-act="fam-page" data-d="1"' + (S.famPage < pages - 1 ? "" : " disabled") + ">Next</button></div>" : "") +
       (f.capped ? '<p class="soft pager">Showing the first 500 family books.</p>' : "") + "</section>";
   }
+  function vStore() {
+    const d = S.store;
+    if (!d) return S.storeErr ? (S.storeSetup ? '<section class="glass panel"><h2>Not connected to Apple yet</h2><p class="soft">Add the three Apple key secrets to the repository and the hub will show builds, review status and testers here.</p></section>' : problem(S.storeErr)) : loading("Asking Apple");
+    const v = d.version, editable = v && /PREPARE_FOR_SUBMISSION|REJECTED|INVALID_BINARY/.test(v.state);
+    const vcard = v ? '<section class="glass sheen vcard"><div class="top"><div><h2>Version ' + esc(v.number) + '</h2><p class="soft">' + (v.build ? "Uses build " + esc(v.build) + "." : "No build chosen yet.") + (v.release === "MANUAL" ? " Goes live only when you release it." : "") + '</p></div><span class="chip ' + (VTONE[v.state] || "") + '">' + esc(vstate(v.state)) + "</span></div>" +
+        (v.state === "PREPARE_FOR_SUBMISSION" ? '<p class="soft note">Sending it to Apple for review happens on Apple\'s site, on your say-so.</p>' : "") + "</section>" : '<section class="glass vcard"><p class="soft">No App Store version yet.</p></section>';
+    const per = short() ? 3 : 4;
+    const builds = d.builds.slice(0, per).map((b) => { const st = buildState(b), cur = v && b.id === v.buildId, can = editable && !cur && !b.expired && (!b.processing || b.processing === "VALID");
+      return '<div class="item"><div><div class="name">Build ' + esc(b.number) + '</div><div class="line">Uploaded ' + esc(ago(b.uploaded)) + '</div></div><div class="tags"><span class="chip ' + st[1] + '">' + esc(st[0]) + "</span>" +
+        (cur ? '<span class="chip">On the store version</span>' : can ? '<button class="btn quiet small" data-act="use-build" data-id="' + esc(b.id) + '" data-n="' + esc(b.number) + '"' + (S.busy ? " disabled" : "") + ">Use this build</button>" : "") + "</div></div>"; }).join("");
+    const ext = d.groups.find((g) => !g.internal), add = S.addTester;
+    const groups = d.groups.map((g) => '<div class="group"><h3>' + esc(g.name) + ' <span class="soft">' + (g.internal ? "your own team" : "outside testers") + "</span></h3>" +
+      (g.testers.length ? g.testers.map((t) => '<div class="item"><div class="name mail">' + esc(t.email || t.name || "Someone") + '</div><span class="chip ' + (t.state === "INSTALLED" ? "good" : "") + '">' + esc(TSTATE[t.state] || plain(t.state) || "Added") + "</span></div>").join("") : '<p class="soft">Nobody yet.</p>') + "</div>").join("");
+    const addForm = add ? '<form class="decide" data-form="tester"><h3>Add a tester to ' + esc(add.name) + '</h3><label class="field">Their email<input type="email" id="temail" autocomplete="off" required></label><label class="field">First name<small>Optional.</small><input type="text" id="tfirst" maxlength="50" autocomplete="off"></label>' +
+        '<label class="field">Hub key<small>Apple emails them an invite, so this step asks for the key.</small><input type="password" id="tkey" autocomplete="current-password" required></label>' + problem(S.err) +
+        '<div class="acts"><button class="btn" type="submit"' + (S.busy ? " disabled" : "") + ">" + (S.busy ? "Working" : "Send the invite") + '</button><button type="button" class="btn quiet" data-act="cancel-tester">Cancel</button></div></form>'
+      : (ext ? '<div class="acts"><button class="btn quiet" data-act="add-tester" data-id="' + esc(ext.id) + '" data-name="' + esc(ext.name) + '">Add a tester</button></div>' : "") + (S.err ? problem(S.err) : "");
+    return '<div class="storegrid"><div class="storecol">' + vcard + '<section class="glass panel grow"><div class="ph"><h2>Builds</h2><span class="soft">Checked ' + esc(ago(d.at)) + '</span></div><div class="items">' + (builds || '<p class="empty">No builds yet.</p>') + "</div></section></div>" +
+      '<section class="glass panel"><div class="ph"><h2>Testers</h2></div><div class="items grow">' + (groups || '<p class="empty">No tester groups yet.</p>') + "</div>" + addForm + "</section></div>";
+  }
   function vActivity() {
     if (!S.log) return loading("Fetching the log");
     return '<section class="glass panel">' + feed(S.log.entries) + '<div class="pager"><button class="btn quiet small" data-act="log-newer"' + (S.logTrail.length ? "" : " disabled") + '>Newer</button><span></span><button class="btn quiet small" data-act="log-older"' + (S.log.more ? "" : " disabled") + ">Older</button></div></section>";
@@ -209,8 +256,9 @@
     if (S.view === "home") stage = vHome();
     if (S.view === "familyline") {
       title = "Family Line"; cls = "app-familyline"; sub = fa ? (fa.up ? "Server running" : "Server not responding") + (fa.facts ? ", week " + fa.facts[2][1] : "") + "." : "";
-      right = '<div class="tabs"><button aria-pressed="' + (S.tab === "reports") + '" data-act="tab" data-tab="reports">Reports' + flCount + '</button><button aria-pressed="' + (S.tab === "families") + '" data-act="tab" data-tab="families">Family books</button></div>' + right;
-      stage = (S.loadErr && (S.tab === "reports" ? S.queue : S.fams) ? problem(S.loadErr) : "") + (S.tab === "reports" ? vReports() : vFamilies());
+      const badge = (tab) => { const n = fa && (fa.needs || []).filter((x) => x.tab === tab).reduce((a, x) => a + x.count, 0); return n ? '<span class="count">' + n + "</span>" : ""; };
+      right = '<div class="tabs"><button aria-pressed="' + (S.tab === "reports") + '" data-act="tab" data-tab="reports">Reports' + badge("reports") + '</button><button aria-pressed="' + (S.tab === "families") + '" data-act="tab" data-tab="families">Family books</button><button aria-pressed="' + (S.tab === "store") + '" data-act="tab" data-tab="store">App Store' + badge("store") + "</button></div>" + right;
+      stage = (S.loadErr && (S.tab === "reports" ? S.queue : S.fams) ? problem(S.loadErr) : "") + (S.tab === "reports" ? vReports() : S.tab === "store" ? vStore() : vFamilies());
     }
     if (S.view === "activity") { title = "Activity"; sub = "Everything done through the hub, newest first."; stage = vActivity(); }
     const bottom = '<nav class="glass bottombar" aria-label="Hub"><button data-act="go" data-view="home"' + cur("home") + ">" + ICON.home + 'Home</button><button class="app-familyline" data-act="open-app" data-app="familyline"' + cur("familyline") + '>' + ICON.app + 'Family Line' + (n ? '<span class="count">' + n + "</span>" : "") + '</button><button data-act="go" data-view="activity"' + cur("activity") + ">" + ICON.log + "Activity</button></nav>";
@@ -232,9 +280,9 @@
   const picked = () => S.queue && S.queue.reports.find((r) => rkey(r) === S.pick);
   const ACT = {
     go(el) { S.view = el.dataset.view; S.err = ""; S.decide = null; S.zoom = null; if (S.view === "activity") { S.log = null; S.logTrail = []; S.logAt = 0; } render(); load(); },
-    "open-app"(el) { S.view = el.dataset.app; S.err = ""; S.zoom = null; render(); load(); },
-    tab(el) { S.tab = el.dataset.tab; S.err = ""; S.decide = null; render(); load(); },
-    refresh() { if (S.view === "familyline" && S.tab === "families") S.fams = null; if (S.view === "activity") { S.log = null; S.logTrail = []; S.logAt = 0; } render(); load().then(() => toast("Checked just now")); },
+    "open-app"(el) { S.view = el.dataset.app; if (el.dataset.tab) S.tab = el.dataset.tab; S.err = ""; S.zoom = null; render(); load(); },
+    tab(el) { S.tab = el.dataset.tab; S.err = ""; S.decide = null; S.addTester = null; render(); load(); },
+    refresh() { if (S.view === "familyline" && S.tab === "families") S.fams = null; if (S.view === "familyline" && S.tab === "store") { S.store = null; render(); loadStore(true).then(() => { render(); toast("Checked just now"); }); return; } if (S.view === "activity") { S.log = null; S.logTrail = []; S.logAt = 0; } render(); load().then(() => toast("Checked just now")); },
     pick(el) { S.pick = el.dataset.key; S.decide = null; S.err = ""; S.zoom = null; render(); },
     unpick() { S.pick = null; S.decide = null; S.err = ""; render(); },
     page(el) { S.page += Number(el.dataset.d); if (!narrow()) S.pick = null; S.decide = null; render(); },
@@ -251,6 +299,16 @@
     decide() { const r = picked(); if (r) { S.decide = { key: rkey(r), action: r.gone ? "keep" : null }; S.err = ""; render(); const i = document.getElementById("dkey"); if (i) i.focus(); } },
     choose(el) { if (S.decide) { S.decide.action = el.dataset.v; S.err = ""; render(); } },
     "cancel-decide"() { S.decide = null; S.err = ""; render(); },
+    async "use-build"(el) {
+      if (!S.store || !S.store.version) return;
+      S.busy = true; S.err = ""; render();
+      const res = await fl("POST", "usebuild", { versionId: S.store.version.id, buildId: el.dataset.id, label: el.dataset.n });
+      S.busy = false;
+      if (!res.ok) { S.err = res.data.message || "That did not go through."; render(); return; }
+      await loadStore(true); render(); toast("The App Store version now uses build " + el.dataset.n);
+    },
+    "add-tester"(el) { S.addTester = { id: el.dataset.id, name: el.dataset.name }; S.err = ""; render(); const i = document.getElementById("temail"); if (i) i.focus(); },
+    "cancel-tester"() { S.addTester = null; S.err = ""; render(); },
     "fam-sort"(el) { S.famSort = el.dataset.k; S.famPage = 0; render(); },
     "fam-page"(el) { S.famPage += Number(el.dataset.d); render(); },
     async verify(el) {
@@ -281,6 +339,15 @@
       document.getElementById("key").value = "";
       S.signedIn = true; S.window = res.data.window; S.view = "home"; render(); load();
     }
+    if (kind === "tester" && S.addTester) {
+      const email = document.getElementById("temail").value.trim();
+      S.busy = true; S.err = ""; render();
+      const res = await fl("POST", "tester", { groupId: S.addTester.id, label: S.addTester.name, email, firstName: document.getElementById("tfirst").value, key: document.getElementById("tkey").value });
+      S.busy = false;
+      if (!res.ok) { S.err = res.data.message || "That did not go through. Nobody was invited."; render(); return; }
+      for (const id of ["temail", "tfirst", "tkey"]) { const i = document.getElementById(id); if (i) i.value = ""; }
+      S.addTester = null; await loadStore(true); render(); toast("Invite on its way to " + email);
+    }
     if (kind === "decide") {
       const r = picked(), dec = S.decide;
       if (!r || !dec || !dec.action) return;
@@ -295,7 +362,7 @@
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && S.zoom != null) { S.zoom = null; render(); } });
 
   // A quiet check once a minute while the window is open, unless something is being typed or decided.
-  setInterval(() => { if (S.signedIn && !document.hidden && !S.decide && !S.busy && !(document.activeElement && document.activeElement.tagName === "INPUT")) load(); }, 60000);
+  setInterval(() => { if (S.signedIn && !document.hidden && !S.decide && !S.addTester && !S.busy && !(document.activeElement && document.activeElement.tagName === "INPUT")) load(); }, 60000);
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.install = e; if (S.signedIn) render(); });
   window.addEventListener("appinstalled", () => { S.install = null; render(); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

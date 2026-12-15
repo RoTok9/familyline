@@ -165,6 +165,24 @@ svg { flex: none; }
 .zoom img { max-width: 100%; max-height: calc(100dvh - 9rem); border-radius: 0.8rem; display: block; margin: 0 auto; }
 .zoom .zb { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
 
+/* app store */
+.storeline { margin: -0.4rem 0 1rem; }
+.storegrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 1rem; }
+.storecol { display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
+.vcard { padding: 1.15rem 1.25rem; }
+.vcard .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.vcard .note { margin-top: 0.7rem; }
+.panel.grow, .items.grow { flex: 1; min-height: 0; }
+.items { display: flex; flex-direction: column; gap: 0.4rem; min-height: 0; overflow-y: auto; }
+.item { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.9rem; flex-wrap: wrap; padding: 0.55rem 0.8rem; border-radius: 0.95rem; background: rgba(6, 14, 20, 0.22); }
+.item .name { font-weight: 700; }
+.item .mail { font-weight: 400; overflow-wrap: anywhere; min-width: 0; }
+.item .line { font-size: 0.88rem; color: var(--soft); }
+.item .tags { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end; }
+.group { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.7rem; }
+.group h3 .soft { font: 400 0.88rem var(--body); margin-left: 0.3rem; }
+.panel > .decide, .panel > .acts { margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--edge); }
+
 /* families */
 .totals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; }
 .famp { flex: 1; min-height: 0; padding: 0.9rem 1rem; display: flex; flex-direction: column; }
@@ -189,6 +207,7 @@ svg { flex: none; }
 @media (max-width: 1020px) and (min-width: 761px) {
   .shell { grid-template-columns: 13rem minmax(0, 1fr); }
   .homegrid { grid-template-columns: 1fr; overflow-y: auto; }
+  .head .tabs button { padding: 0.3rem 0.7rem; }
   .totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
@@ -198,10 +217,12 @@ svg { flex: none; }
   .main { gap: 0.8rem; }
   h1 { font-size: 1.55rem; }
   .homegrid { display: flex; flex-direction: column; }
+  .storegrid { display: flex; flex-direction: column; }
+  .tabs { flex-wrap: wrap; }
   .split { display: block; }
   .split.picked .listp { display: none; }
   .split:not(.picked) .detail { display: none; }
-  .stage, .apps, .feed, .rows, .fams, .dbody { overflow: visible; }
+  .stage, .apps, .feed, .rows, .fams, .dbody, .items { overflow: visible; }
   .detail .back { display: inline-flex; align-self: flex-start; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .kv dd { margin-bottom: 0.5rem; }
