@@ -103,15 +103,32 @@ async function route(req, env) {
 
   if (p.startsWith("/admin/")) {
     const key = req.headers.get("x-admin-key") || "";
-    if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return fail(404, "missing", "Not found.");
-    if (p === "/admin/reports") return dir.fetch(inner("/reports", "GET"));
-    const m = p.match(/^\/admin\/family\/([0-9a-f]{32})\/(reports|resolve|verify)$/);
-    if (m) {
-      const r = await family(m[1]).fetch(new Request("https://do/_admin-" + m[2], { method: req.method, body: req.method === "POST" ? await req.text() : undefined, headers: { "x-admin": "1" } }));
+    if (!env.ADMIN_KEY || (await sha(key)) !== (await sha(env.ADMIN_KEY))) return fail(404, "missing", "Not found.");
+    const fam = async (fid, path, method = "GET", body) => {
+      const r = await family(fid).fetch(new Request("https://do" + path, { method, body, headers: { "x-admin": "1" } }));
       const todo = r.headers.get("x-directory");
       if (todo) await dir.fetch(inner("/batch", "POST", todo));
       return r;
+    };
+    const famJson = async (fid, path) => { try { const r = await fam(fid, path); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+    if (p === "/admin/reports") return dir.fetch(inner("/reports", "GET"));
+    if (p === "/admin/overview") return json({ ok: true, week: weekKey(), now: now(), ...(await (await dir.fetch(inner("/overview", "GET"))).json()) });
+    // Every open report, across families, oldest first. Capped so one call stays within the platform's limits.
+    if (p === "/admin/queue") {
+      const open = (await (await dir.fetch(inner("/reports", "GET"))).json()).open;
+      const fids = [...new Set(open.map((r) => r.familyId))];
+      const lists = await Promise.all(fids.slice(0, 25).map((fid) => famJson(fid, "/_admin-reports")));
+      const reports = lists.filter(Boolean).flatMap((l) => l.reports).sort((a, b) => a.created - b.created);
+      return json({ reports, families: fids.length, more: fids.length > 25 });
     }
+    // Totals for a page of families. Counts only, never what a family wrote.
+    if (p === "/admin/families") {
+      const ids = (await (await dir.fetch(inner("/families", "POST", { after: url.searchParams.get("after") || "", limit: 25 }))).json()).ids;
+      const rows = (await Promise.all(ids.map((fid) => famJson(fid, "/_admin-stats")))).filter(Boolean);
+      return json({ families: rows, next: ids.length === 25 ? ids[ids.length - 1] : null });
+    }
+    const m = p.match(/^\/admin\/family\/([0-9a-f]{32})\/(reports|resolve|verify|hold|thumb|stats)$/);
+    if (m) return fam(m[1], "/_admin-" + m[2] + url.search, req.method, req.method === "POST" ? await req.text() : undefined);
   }
   return fail(404, "missing", "Not found.");
 }
@@ -153,6 +170,11 @@ export class Directory extends DurableObject {
       return json({ familyId: row.familyId, memberId: row.memberId });
     }
     if (p === "/reports") return json({ open: this.sql.exec("SELECT * FROM reports WHERE open=1 ORDER BY created").toArray() });
+    if (p === "/overview") {
+      const one = (q) => this.sql.exec(q).one();
+      return json({ families: one("SELECT COUNT(DISTINCT familyId) c FROM codes WHERE kind='invite'").c, openReports: one("SELECT COUNT(*) c FROM reports WHERE open=1").c, oldestOpen: one("SELECT MIN(created) c FROM reports WHERE open=1").c });
+    }
+    if (p === "/families") return json({ ids: this.sql.exec("SELECT DISTINCT familyId FROM codes WHERE kind='invite' AND familyId > ? ORDER BY familyId LIMIT ?", String(b.after || ""), Math.min(Number(b.limit) || 25, 40)).toArray().map((r) => r.familyId) });
     return fail(404, "missing", "Not found.");
   }
 }
@@ -277,7 +299,7 @@ export class Family extends DurableObject {
       this.sql.exec("UPDATE members SET tokenHash=? WHERE id=?", await sha(token), m.id);
       return json(this.creds({ memberId: m.id, token }));
     }
-    if (req.headers.get("x-admin") === "1") return this.admin(p, M, await body(), out, dirOps);
+    if (req.headers.get("x-admin") === "1") return this.admin(p, M, await body(), out, dirOps, url);
 
     // ---- everything below needs a signed-in member
     const me = this.one("SELECT * FROM members WHERE id=? AND gone=0", req.headers.get("x-member"));
@@ -386,7 +408,7 @@ export class Family extends DurableObject {
       return out({ ok: true });
     }
 
-    // ---- bulletin boards: anyone starts one, everyone pins to it, and marking it complete moves it to the archive
+    // ---- bulletin boards: anyone starts one, everyone pins to it, and its starter marking it complete moves it to the archive
     if (p === "/boards" && M === "GET") {
       const all = this.q("SELECT * FROM boards").filter((b) => this.visible(me, "board", b)).map((b) => this.boardCard(me, b));
       return out({ open: all.filter((b) => !b.done).sort((a, b) => b.active - a.active), done: all.filter((b) => b.done).sort((a, b) => b.doneAt - a.doneAt) });
@@ -417,12 +439,15 @@ export class Family extends DurableObject {
         this.dropBoard(bd.id);
         return out({ ok: true });
       }
+      // Finishing a board, or reopening it, belongs to the person who started it. An organizer steps in only once that person has left the family.
+      const starterLeft = !this.one("SELECT 1 x FROM members WHERE id=? AND gone=0", bd.authorId), owns = mine || (organizer && starterLeft);
       if (seg[2] === "done" && M === "POST") {
+        if (!owns) return fail(403, "owner", "Only the person who started this board can mark it complete.");
         if (!bd.doneAt) this.sql.exec("UPDATE boards SET doneAt=?, doneBy=? WHERE id=?", now(), me.id, bd.id);
         return out({ ok: true });
       }
       if (seg[2] === "reopen" && M === "POST") {
-        if (!mine && !organizer) return fail(403, "owner", "Only the person who started this board, or an organizer, can reopen it.");
+        if (!owns) return fail(403, "owner", "Only the person who started this board can reopen it.");
         this.sql.exec("UPDATE boards SET doneAt=NULL, doneBy=NULL WHERE id=?", bd.id);
         return out({ ok: true });
       }
@@ -761,11 +786,61 @@ export class Family extends DurableObject {
     }
     return true;
   }
-  // Developer review, reached only with the ADMIN_KEY secret.
-  async admin(p, M, b, out, dirOps) {
-    if (p === "/_admin-reports") return out({ family: this.meta("name"), reports: this.q("SELECT * FROM reports WHERE open=1 ORDER BY created").map((r) => this.reportView(r)) });
+  // What the admin app shows for one open report: the organizer's view plus whether the item is on hold and how many pictures there are to look at.
+  adminThumbIds(r) {
+    if (r.kind === "memory") return this.q("SELECT id FROM photos WHERE memoryId=? ORDER BY ord LIMIT 8", r.targetId).map((x) => ["photo", x.id]);
+    if (r.kind === "pin") return this.q("SELECT id FROM pins WHERE id=? AND bytes IS NOT NULL", r.targetId).map((x) => ["pin", x.id]);
+    if (r.kind === "board") return this.q("SELECT id FROM pins WHERE boardId=? AND bytes IS NOT NULL ORDER BY created LIMIT 8", r.targetId).map((x) => ["pin", x.id]);
+    return [];
+  }
+  adminReportView(r) {
+    const t = this.rowOf(r.kind, r.targetId);
+    return { ...this.reportView(r), familyId: this.meta("id"), family: this.meta("name"), held: !!(t && t.held), holdable: r.kind !== "member" && !!t, gone: !t,
+      heldHere: this.meta("adminhold:" + r.kind + ":" + r.targetId) === "1", photos: this.adminThumbIds(r).length,
+      sameTarget: this.one("SELECT COUNT(*) c FROM reports WHERE kind=? AND targetId=? AND open=1", r.kind, r.targetId).c };
+  }
+  // Developer review, reached only with the ADMIN_KEY secret (the hub sends it; see hub/).
+  async admin(p, M, b, out, dirOps, url) {
+    if (!this.meta("id")) return fail(404, "missing", "Not found.");
+    const openReport = (id) => this.one("SELECT * FROM reports WHERE id=? AND open=1", String(id));
+    if (p === "/_admin-reports") return out({ family: this.meta("name"), reports: this.q("SELECT * FROM reports WHERE open=1 ORDER BY created").map((r) => this.adminReportView(r)) });
     if (p === "/_admin-verify") return out(await this.verifyAll());
-    if (p === "/_admin-resolve" && M === "POST") return this.resolve(String(b.reportId), b.action === "remove" ? "remove" : "keep", dirOps) ? out({ ok: true }) : fail(404, "missing", "Already handled.");
+    if (p === "/_admin-resolve" && M === "POST") {
+      const r = openReport(b.reportId);
+      if (r) this.sql.exec("DELETE FROM meta WHERE k=?", "adminhold:" + r.kind + ":" + r.targetId);
+      return this.resolve(String(b.reportId), b.action === "remove" ? "remove" : "keep", dirOps) ? out({ ok: true }) : fail(404, "missing", "Already handled.");
+    }
+    // A hold hides the item from the family until the report is decided. Nothing is deleted, and a hold placed from the admin app can be lifted from it.
+    if (p === "/_admin-hold" && M === "POST") {
+      const r = openReport(b.reportId);
+      if (!r) return fail(404, "missing", "Already handled.");
+      const t = r.kind === "member" ? null : this.rowOf(r.kind, r.targetId);
+      if (!t) return fail(400, "hold", "This report has nothing that can be put on hold.");
+      const mark = "adminhold:" + r.kind + ":" + r.targetId;
+      if (b.held) { if (!t.held) { this.sql.exec("UPDATE " + TABLES[r.kind] + " SET held=1 WHERE id=?", t.id); this.setMeta(mark, 1); } }
+      else {
+        if (t.held && this.meta(mark) !== "1" && !b.decided) return fail(403, "family-hold", "The family put this on hold. It stays held until the report is decided.");
+        this.sql.exec("UPDATE " + TABLES[r.kind] + " SET held=0 WHERE id=?", t.id); this.sql.exec("DELETE FROM meta WHERE k=?", mark);
+      }
+      return out({ ok: true, held: !!b.held });
+    }
+    if (p === "/_admin-thumb") {
+      const r = openReport(url.searchParams.get("reportId"));
+      const pick = r ? this.adminThumbIds(r)[Number(url.searchParams.get("n")) || 0] : null;
+      const row = pick ? this.one("SELECT thumb b FROM " + (pick[0] === "photo" ? "photos" : "pins") + " WHERE id=?", pick[1]) : null;
+      if (!row || !row.b) return fail(404, "missing", "Not found.");
+      return new Response(row.b, { headers: { "content-type": "image/jpeg", "cache-control": "private, no-store" } });
+    }
+    // Totals only. The admin app never lists what a family wrote or shows its pictures, apart from items under an open report.
+    if (p === "/_admin-stats") {
+      const c = (q) => this.one(q).c || 0;
+      return out({ familyId: this.meta("id"), family: this.meta("name"), created: Number(this.meta("created")) || 0,
+        members: c("SELECT COUNT(*) c FROM members WHERE gone=0"), memories: c("SELECT COUNT(*) c FROM memories"), boards: c("SELECT COUNT(*) c FROM boards"),
+        photos: c("SELECT COUNT(*) c FROM photos") + c("SELECT COUNT(*) c FROM pins WHERE bytes IS NOT NULL"),
+        bytes: c("SELECT COALESCE(SUM(LENGTH(bytes) + LENGTH(thumb)), 0) c FROM photos") + c("SELECT COALESCE(SUM(LENGTH(bytes) + LENGTH(thumb)), 0) c FROM pins WHERE bytes IS NOT NULL"),
+        openReports: c("SELECT COUNT(*) c FROM reports WHERE open=1"),
+        lastActive: Math.max(c("SELECT MAX(created) c FROM memories"), c("SELECT MAX(created) c FROM sides"), c("SELECT MAX(created) c FROM answers"), c("SELECT MAX(created) c FROM pins"), Number(this.meta("created")) || 0) });
+    }
     return fail(404, "missing", "Not found.");
   }
 }

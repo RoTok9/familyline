@@ -58,7 +58,7 @@ for a in (ellen, lily, tom, sam): call("POST", f"/v1/f/pins/{k}/heart", auth=a)
 pin(ellen, b2, "birthday", "Eighty candles"); pin(lily, b2, "house", "Where the kitchen was"); pin(tom, b2, None, "Still the only place I have ever liked brussels sprouts.")
 b3 = call("POST", "/v1/f/boards", {"title": "Things Dad says every single Thanksgiving"}, lily)["id"]
 pin(lily, b3, None, "Who wants to see how a real turkey is carved?"); pin(ellen, b3, None, "This is the best one yet. Every year."); pin(tom, b3, None, "I say it because it is true.")
-call("POST", f"/v1/f/boards/{b3}/done", auth=ellen)
+call("POST", f"/v1/f/boards/{b3}/done", auth=lily)
 import os
 if os.environ.get("SEED_AUTH_OUT"):  # for tools/store_shots.py on a local server only; never point this at the live family
     pathlib.Path(os.environ["SEED_AUTH_OUT"]).write_text(json.dumps({"code": code, "ellen": ellen, "tom": tom, "ruth": ruth, "lily": lily, "sam": sam}))

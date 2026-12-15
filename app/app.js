@@ -353,7 +353,7 @@
     const start = '<button class="btn sun" data-act="board-new">' + ICON.plus + "Start a board</button>";
     const done = S.boards.done.length ? '<p style="margin-top:1.6rem"><button class="link" data-act="boards-done">Completed boards (' + S.boards.done.length + ")</button></p>" : "";
     if (!S.boards.open.length) {
-      return frame('<div class="empty"><h2>Start a board about anything.</h2><p>Give it a title, like "Gram\'s best sleeping spots", and everyone pins photos and notes to it. When it is finished, mark it complete and it moves to the archive.</p>' + start + done + "</div>", { title: "Boards" });
+      return frame('<div class="empty"><h2>Start a board about anything.</h2><p>Give it a title, like "Gram\'s best sleeping spots", and everyone pins photos and notes to it. When your board is finished, mark it complete and it moves to the archive.</p>' + start + done + "</div>", { title: "Boards" });
     }
     return frame('<p style="margin-bottom:1.1rem">' + start + '</p><div class="boards">' + S.boards.open.map(boardCard).join("") + "</div>" + done, { title: "Boards" });
   }
@@ -364,7 +364,8 @@
   function viewBoard(p) {
     const b = p.data;
     if (!b) return frame(p.err ? problem(p.err) : '<p class="busy">Getting the board</p>', { back: true });
-    const mine = b.authorId === S.st.me.id, canReopen = mine || isOrganizer();
+    // Finishing or reopening a board is its starter's call. An organizer can only once the starter has left the family.
+    const mine = b.authorId === S.st.me.id, canFinish = mine || (isOrganizer() && !!member(b.authorId).gone), canReopen = canFinish;
     const pins = b.pinList.map((x) => {
       const m = member(x.authorId), own = x.authorId === S.st.me.id;
       return '<div class="pin' + (x.hasPhoto ? "" : " note") + '" data-ink="' + m.ink + '">' + (x.hasPhoto ? '<button class="shot" data-act="pin-view" data-id="' + x.id + '" aria-label="Open this photo"' + (x.w && x.h ? ' style="aspect-ratio:' + x.w + "/" + x.h + '"' : "") + '><img alt="" data-photo="pin:' + x.id + '" data-size="thumb"></button>' : "") +
@@ -373,9 +374,10 @@
     }).join("");
     const state = b.done ? '<p style="margin:.8rem 0"><span class="held">Completed ' + ago(b.doneAt) + " by " + esc(member(b.doneBy).name) + "</span></p>" : "";
     const acts = b.done ? (canReopen ? '<button class="btn small quiet" data-act="board-reopen">Reopen this board</button>' : "")
-      : '<button class="btn sun" data-act="pin-add">' + ICON.plus + 'Pin something</button><button class="btn quiet" data-act="board-done">Mark complete</button>';
+      : '<button class="btn sun" data-act="pin-add">' + ICON.plus + 'Pin something</button>' + (canFinish ? '<button class="btn quiet" data-act="board-done">Mark complete</button>' : "");
     const body = '<div class="board"><h2>' + esc(b.title) + '</h2><div class="byline" style="margin:.4rem 0 0">Started by ' + who(b.authorId) + "<span>" + ago(b.created) + "</span></div>" + state + (b.held ? '<p><span class="held">Reported. Hidden from the family until an organizer reviews it.</span></p>' : "") +
       '<div class="acts">' + acts + '<button class="btn small quiet" data-act="board-more">More</button></div>' +
+      (!b.done && !canFinish ? '<p class="hint" style="margin:.6rem 0 1rem">' + esc(member(b.authorId).name) + " started this board, so only they can mark it complete.</p>" : "") +
       (pins ? '<div class="pins">' + pins + "</div>" : '<div class="empty"><h2>Nothing is pinned yet.</h2><p>Be the first. A photo, a note, or both.</p></div>') + "</div>";
     return frame(body, { back: true, title: b.done ? "Completed board" : "Board" });
   }

@@ -101,7 +101,7 @@ with sync_playwright() as p:
     pin(ellen, b2, "birthday", "Eighty candles"); pin(lily, b2, "house", "Where the kitchen was"); pin(tom, b2, None, "Still the only place I have ever liked brussels sprouts.")
     b3 = call("POST", "/v1/f/boards", {"title": "Things Dad says every single Thanksgiving"}, lily)["id"]
     pin(lily, b3, None, "Who wants to see how a real turkey is carved?"); pin(ellen, b3, None, "This is the best one yet. Every year."); pin(tom, b3, None, "I say it because it is true.")
-    call("POST", f"/v1/f/boards/{b3}/done", auth=ellen)
+    call("POST", f"/v1/f/boards/{b3}/done", auth=lily)
 
     def shot(page, name, full=False):
         page.wait_for_timeout(300)
@@ -125,6 +125,8 @@ with sync_playwright() as p:
     assert pg.get_attribute(".pin .hrt >> nth=1", "aria-pressed") == "false"; pg.click(".pin .hrt >> nth=1"); pg.wait_for_selector(".pin:nth-child(2) .hrt[aria-pressed='true']")
     shot(pg, "p8-board.png"); shot(pg, "p8-board-full.png", True)
     pg.click(".pin .shot >> nth=0"); pg.wait_for_function("document.querySelector('#sheet img') && document.querySelector('#sheet img').naturalWidth > 0"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-pin-view.png")); pg.click("#sheet >> text=Close")
+    # this board was started by someone else, so Sam can pin to it but cannot mark it complete
+    assert pg.locator("text=Mark complete").count() == 0 and pg.locator("text=so only they can mark it complete").count() == 1 and pg.locator("text=Pin something").count() == 1
     pg.click("text=Back"); pg.wait_for_selector(".bcard"); pg.click("text=Start a board"); pg.wait_for_selector("#boardTitle"); pg.fill("#boardTitle", "Snow days on Alder Street"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "p8-board-new.png"))
     pg.click("text=Start the board"); pg.wait_for_selector("text=Nothing is pinned yet."); pg.click("text=Pin something"); pg.wait_for_selector("#pinCaption")
     pg.click("text=Pin it"); pg.wait_for_selector("#sheet .problem")
