@@ -1,0 +1,16 @@
+name = "challenge-hub"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# The hub reaches the Family Line server directly, without going over the public internet.
+[[services]]
+binding = "FAMILYLINE"
+service = "familyline"
+
+[[durable_objects.bindings]]
+name = "STATE"
+class_name = "HubState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HubState"]
