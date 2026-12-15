@@ -225,7 +225,7 @@
     const vcard = v ? '<section class="glass sheen vcard"><div class="top"><div><h2>Version ' + esc(v.number) + '</h2><p class="soft">' + (v.build ? "Uses build " + esc(v.build) + "." : "No build chosen yet.") + (v.release === "MANUAL" ? " Goes live only when you release it." : "") + '</p></div><span class="chip ' + (VTONE[v.state] || "") + '">' + esc(vstate(v.state)) + "</span></div>" +
         (v.state === "PREPARE_FOR_SUBMISSION" ? '<p class="soft note">Sending it to Apple for review happens on Apple\'s site, on your say-so.</p>' : "") + "</section>" : '<section class="glass vcard"><p class="soft">No App Store version yet.</p></section>';
     const per = short() ? 3 : 4;
-    const builds = d.builds.slice(0, per).map((b) => { const st = buildState(b), cur = v && b.id === v.buildId, can = editable && !cur && !b.expired && (!b.processing || b.processing === "VALID");
+    const builds = d.builds.slice(0, per).map((b) => { const st = buildState(b), cur = v && b.id === v.buildId, can = editable && !cur && !b.expired && (!b.processing || b.processing === "VALID") && st[1] !== "bad";
       return '<div class="item"><div><div class="name">Build ' + esc(b.number) + '</div><div class="line">Uploaded ' + esc(ago(b.uploaded)) + '</div></div><div class="tags"><span class="chip ' + st[1] + '">' + esc(st[0]) + "</span>" +
         (cur ? '<span class="chip">On the store version</span>' : can ? '<button class="btn quiet small" data-act="use-build" data-id="' + esc(b.id) + '" data-n="' + esc(b.number) + '"' + (S.busy ? " disabled" : "") + ">Use this build</button>" : "") + "</div></div>"; }).join("");
     const ext = d.groups.find((g) => !g.internal), add = S.addTester;
