@@ -191,7 +191,7 @@ svg { flex: none; }
 .fam { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: 0.4rem 1rem; align-items: center; padding: 0.6rem 0.8rem; border-radius: 0.95rem; background: rgba(6, 14, 20, 0.22); }
 .fam .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fam .line { font-size: 0.88rem; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.famp .ph { flex-wrap: nowrap; }
+.famp .ph { flex-wrap: nowrap; align-items: flex-start; }
 .famp .ph p { min-width: 0; }
 .fam .size { display: flex; flex-direction: column; gap: 0.3rem; }
 .fam .track { height: 0.4rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
