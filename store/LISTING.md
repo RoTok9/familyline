@@ -88,7 +88,13 @@ User-generated content safeguards (Guideline 1.2):
 Account deletion (Guideline 5.1.1(v)): Family > Delete my account. It deletes the account and, by the user's choice, everything they added.
 
 The app does not use email, phone number, contacts, location, tracking or third-party analytics. Notifications are local only (an optional weekly reminder).
+
+First run: after starting or joining a book, a short five-step welcome tour appears. Tap Next to read it or Skip to go straight in. It can be reopened from Family > How Family Line works.
+
+Boards: anyone in the family can pin to a board, and the person who started a board is the one who can mark it complete or reopen it. To try that, start a board of your own.
 ```
+
+Submitted for App Review on December 15, 2026: version 1.0.0, build 10.
 
 ## App Privacy answers ("nutrition label")
 
