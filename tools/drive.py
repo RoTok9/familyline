@@ -71,7 +71,7 @@ with sync_playwright() as p:
     pg.fill("#story", "Dad swore the canoe could not tip. We were maybe thirty feet from the dock when he stood up to wave at Mom. I still have the hat I lost that day, because a fisherman mailed it back to us in August.")
     pg.screenshot(path=str(OUT / "p0-compose.png"), full_page=True)
     pg.click("text=Add to the book"); pg.wait_for_selector("article.memory h2"); pg.wait_for_function("document.querySelector('.shots img') && document.querySelector('.shots img').naturalWidth > 0")
-    sam = json.loads(pg.evaluate("localStorage.getItem('lt.creds')"))["auth"]
+    sam = json.loads(pg.evaluate("localStorage.getItem('lt.books')"))["list"][0]["auth"]
     canoe = call("GET", "/v1/f/memories", auth=sam)["memories"][0]["id"]
 
     # the rest of the family, through the API
@@ -168,6 +168,46 @@ with sync_playwright() as p:
         pg.click("text=Pin something"); pg.wait_for_selector("#pinCaption"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / f"t8-{name}-sheet.png"))
         wide = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"); assert not wide, name + " scrolls sideways"
         ctx.close()
+    # more than one book, on the phone. Sam's sign-in arrives the way a 1.0 install left it, under "lt.creds".
+    ctx = b.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    books = lambda: json.loads(pg.evaluate("localStorage.getItem('lt.books')"))
+    pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", sam); pg.goto(APP); pg.wait_for_selector(".print")
+    assert pg.evaluate("localStorage.getItem('lt.creds')") is None and books()["list"][0]["auth"] == sam, "a 1.0 sign-in should carry over"
+    pg.click(".top .switch"); pg.wait_for_selector("text=Your books"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "m1-books-one.png"))
+    pg.click("text=Start a new book"); pg.wait_for_selector("#familyName"); assert pg.input_value("#name") == "Sam"
+    pg.fill("#familyName", "The Lake House Crew"); pg.check("#agree"); pg.screenshot(path=str(OUT / "m2-start-another.png"))
+    pg.click("text=Start the book"); pg.wait_for_selector(".tour"); assert "The Lake House Crew" in pg.inner_text(".tour h1")
+    pg.click(".tour >> text=Skip"); pg.wait_for_selector(".empty"); assert len(books()["list"]) == 2
+    # a friend's book, joined with its code
+    poker = call("POST", "/v1/families", {"familyName": "Thursday Poker", "name": "Tom", "agreed": True})["auth"]
+    pcode = call("GET", "/v1/f/state", auth=poker)["family"]["code"]
+    memory(poker, "The night Tom lost to a pair of twos", 2024, 3, 14, "Nobody has let him forget it.", ["birthday"])
+    pg.click(".top .switch"); pg.click("text=Join another book"); pg.wait_for_selector("#code"); pg.fill("#code", pcode); pg.check("#agree"); pg.screenshot(path=str(OUT / "m3-join-another.png"))
+    pg.click("text=Join the book"); pg.wait_for_selector(".tour"); pg.click(".tour >> text=Skip"); pg.wait_for_selector("text=The night Tom lost"); assert len(books()["list"]) == 3
+    assert pg.locator("text=The canoe tipped").count() == 0, "one book must not show another book's memories"
+    # the same book twice is refused, and Back returns to the book that was open
+    pg.click(".top .switch"); pg.click("text=Join another book"); pg.wait_for_selector("#code"); pg.fill("#code", code); pg.check("#agree"); pg.click("text=Join the book")
+    pg.wait_for_selector(".problem"); assert "already in this book" in pg.inner_text(".problem"); pg.click("text=Back to Thursday Poker"); pg.wait_for_selector("text=The night Tom lost")
+    # switch books, and the choice survives closing the app
+    pg.click(".top .switch"); pg.wait_for_selector(".bookrow"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "m4-books-three.png"))
+    assert not pg.evaluate("document.documentElement.scrollWidth > innerWidth")
+    pg.click(".bookrow:has-text('The Hartwell Family')"); pg.wait_for_selector("text=The canoe tipped"); assert "Hartwell" in pg.inner_text(".top .switch")
+    assert pg.locator("text=The night Tom lost").count() == 0
+    pg.reload(); pg.wait_for_selector("text=The canoe tipped"); assert "Hartwell" in pg.inner_text(".top .switch")
+    pg.click(".tabs >> text=Family"); pg.wait_for_selector(".card >> text=Your books"); pg.locator(".card:has-text('Your books')").scroll_into_view_if_needed(); pg.wait_for_timeout(200); pg.screenshot(path=str(OUT / "m5-family-books.png"))
+    # leaving one book keeps the others
+    pg.click(".card .bookrow:has-text('The Lake House Crew')"); pg.wait_for_selector(".empty"); pg.click(".tabs >> text=Family"); pg.click("text=Delete my account in this book")
+    pg.wait_for_selector("text=Your other books are not touched"); pg.wait_for_timeout(350); pg.screenshot(path=str(OUT / "m6-delete-one.png"))
+    pg.click("text=Delete my account and everything I added"); pg.wait_for_selector(".print"); left = books()["list"]
+    assert len(left) == 2 and all(x["name"] != "The Lake House Crew" for x in left), "only the deleted book should go"
+    assert call("GET", "/v1/f/state", auth=sam)["me"]["name"] == "Sam", "the other books must still work"
+    ctx.close()
+    # the same list on a tablet, from the name at the top of the rail
+    ctx = b.new_context(viewport={"width": 1032, "height": 1376}, device_scale_factor=2, has_touch=True)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", ellen); pg.goto(APP); pg.wait_for_selector(".print")
+    pg.click(".rail .switch"); pg.wait_for_selector("text=Your books"); pg.wait_for_timeout(350); shot(pg, "t9-books.png"); ctx.close()
     # delete account from the phone (Sam), keeping nothing
     ctx = b.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2, is_mobile=True)
     pg = ctx.new_page(); pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", sam); pg.goto(APP)

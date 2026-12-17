@@ -7,7 +7,7 @@ A private family book everyone writes in, for iPhone and iPad. Add a memory, and
 ## What is here
 
 1. `app/` The app itself: plain HTML, CSS and JavaScript, no build step.
-2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 99 end-to-end checks against a local copy.
+2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 130 end-to-end checks against a local copy.
 3. `mobile/` Capacitor shell with the Xcode project for iPhone and iPad.
 4. `site/` Home, help, privacy and terms pages for GitHub Pages.
 5. `store/` App Store listing text, review notes, privacy answers, icon and screenshots.
@@ -16,6 +16,10 @@ A private family book everyone writes in, for iPhone and iPad. Add a memory, and
 ## How accounts work
 
 There is no email and no password. Starting or joining a family book creates a member with a random key kept on the device. A new device signs in with a one-time code made from the old device or by an organizer.
+
+## More than one book
+
+One person can be in several books: their family, their in-laws, a group of friends. Each book is a separate membership with its own key, so the server needs nothing new. The app keeps the list on the device (`lt.books`) and remembers which book is open. Tapping the book's name opens the list, with "Join another book" and "Start a new book". A sign-in saved by version 1.0 (`lt.creds`) is carried over on first launch.
 
 ## Ship it
 

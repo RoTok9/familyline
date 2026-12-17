@@ -96,6 +96,16 @@ Boards: anyone in the family can pin to a board, and the person who started a bo
 
 Submitted for App Review on December 15, 2026: version 1.0.0, build 10.
 
+## Version 1.1.0 (not yet submitted)
+
+What's New text (4000 max):
+
+Now you can be in more than one book. Keep one for each side of the family and one for your friends. Tap the name of your book at the top to join another book with an invite code, start a new one, or move between them. Each book stays private to the people in it.
+
+Extra line for the App Review notes: "New in 1.1: a person can belong to more than one family book. Tap the book's name at the top of the Book tab (or at the top of the side rail on iPad) to open Your books, then Start a new book or Join another book. Account deletion works per book from the Family tab."
+
+Before submitting: 1.0.0 has to be released first, and add a "Can I be in more than one book?" entry to site/support.html in the same push.
+
 ## App Privacy answers ("nutrition label")
 
 1. Data collected: yes.

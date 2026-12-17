@@ -47,7 +47,7 @@ workflows:
       - name: Version and build number
         script: |
           cd mobile/ios/App
-          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER:-1};/g; s/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = 1.0.0;/g" App.xcodeproj/project.pbxproj
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER:-1};/g; s/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = 1.1.0;/g" App.xcodeproj/project.pbxproj
           grep -E "CURRENT_PROJECT_VERSION|MARKETING_VERSION" App.xcodeproj/project.pbxproj
       - name: Build the IPA
         script: xcode-project build-ipa --project mobile/ios/App/App.xcodeproj --scheme App

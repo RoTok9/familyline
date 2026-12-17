@@ -79,6 +79,8 @@ async function route(req, env) {
     const look = await (await dir.fetch(inner("/lookup", "POST", { code: cleanCode(b.code), kind, ip }))).json();
     if (look.limited) return fail(429, "slow", "Too many tries. Wait an hour and check the code with your family.");
     if (!look.familyId) return fail(404, "code", kind === "invite" ? "That invite code does not match a family book. Check it with whoever invited you." : "That sign-in code is not valid or has expired. Ask for a new one.");
+    // The app keeps several books on one device and says which ones it already has, so nobody joins the same book twice by accident.
+    if (kind === "invite" && Array.isArray(b.have) && b.have.includes(look.familyId)) return fail(409, "already", "You are already in this book on this device. Open it from your list of books.");
     if (kind === "invite") return family(look.familyId).fetch(inner("/_join", "POST", { name: b.name }));
     const r = await family(look.familyId).fetch(inner("/_signin", "POST", { memberId: look.memberId }));
     if (r.ok) await dir.fetch(inner("/unregister", "POST", { code: cleanCode(b.code) }));

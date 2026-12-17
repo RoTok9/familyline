@@ -364,6 +364,22 @@ try {
   r = await call("GET", `/admin/family/${"0".repeat(32)}/stats`, { admin: "test-admin" });
   ok(r.status === 404, "no totals for a family that does not exist");
 
+  // one person, more than one book
+  r = await call("POST", "/v1/families", { body: { familyName: "The Lake House Crew", name: "Dana", agreed: true } });
+  ok(r.status === 200 && r.data.familyId && r.data.familyId !== fid, "the same person can start a second book");
+  const crew = r.data.auth, crewId = r.data.familyId, crewCode = (await call("GET", "/v1/f/state", { auth: r.data.auth })).data.family.code;
+  r = await call("POST", "/v1/join", { body: { code: crewCode, name: "Dana", agreed: true, have: [fid, crewId] } });
+  ok(r.status === 409 && r.data.error === "already", "joining a book this device already has is refused");
+  r = await call("POST", "/v1/join", { body: { code: crewCode, name: "Sam", agreed: true, have: [fid] } });
+  ok(r.status === 200 && r.data.familyId === crewId, "joining a second book works when the device does not have it");
+  const samCrew = r.data.auth;
+  r = await call("GET", "/v1/f/memories", { auth: samCrew });
+  ok(r.status === 200 && r.data.memories.length === 0, "a second book starts empty and shows nothing from the first");
+  r = await call("GET", "/v1/f/state", { auth: rv.id + "." + samCrew.split(".").slice(1).join(".") });
+  ok(r.status === 401, "a key from one book does not open another");
+  r = await call("GET", "/v1/f/state", { auth: crew });
+  ok(r.status === 200 && r.data.members.filter((m) => !m.gone).length === 2, "each book keeps its own members");
+
   // CORS
   r = await fetch(BASE + "/v1/f/state", { method: "OPTIONS", headers: { origin: "capacitor://localhost", "access-control-request-method": "GET" } });
   ok(r.status === 204 && r.headers.get("access-control-allow-origin") === "capacitor://localhost", "preflight for the app origin");
