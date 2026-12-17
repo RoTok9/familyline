@@ -104,7 +104,7 @@ Now you can be in more than one book. Keep one for each side of the family and o
 
 Extra line for the App Review notes: "New in 1.1: a person can belong to more than one family book. Tap the book's name at the top of the Book tab (or at the top of the side rail on iPad) to open Your books, then Start a new book or Join another book. Account deletion works per book from the Family tab."
 
-Before submitting: 1.0.0 has to be released first, and add a "Can I be in more than one book?" entry to site/support.html in the same push.
+Before submitting: 1.0.0 has to be released first (released December 17, 2026). The help page has the "Be in more than one book" entry.
 
 ## App Privacy answers ("nutrition label")
 
