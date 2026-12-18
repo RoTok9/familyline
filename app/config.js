@@ -2,7 +2,8 @@
 window.LT = {
   name: "Family Line",
   api: "https://familyline.tokarskirj.workers.dev",
-  site: "https://rotok9.github.io/familyline"
+  site: "https://rotok9.github.io/familyline",
+  join: "https://familyline.tokarskirj.workers.dev/j" // the page an invite link opens; the code goes after "#"
 };
 // Local testing: open index.html?api=http://127.0.0.1:8787
 (function () {

@@ -38,6 +38,52 @@ function withCors(res, req) {
   return new Response(res.body, { status: res.status, headers: h });
 }
 
+const INVITE_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>You are invited | Family Line</title>
+<script>
+var code = (location.hash || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 12);
+var pretty = code.replace(/(.{3})(?=.)/g, "$1-");
+var appLink = "familyline://join/" + code;
+if (code) document.write('<meta name="apple-itunes-app" content="app-id=6846268507, app-argument=' + appLink + '">');
+</script>
+<style>
+:root { --paper: #F3F5F0; --ink: #17251F; --soft: #55635C; --spruce: #1E4B3C; --stamp: #F0A32B; --line: #D5DBD2; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+header { background: var(--spruce); color: #fff; padding: 2rem 1.3rem 1.8rem; }
+.in, main { max-width: 30rem; margin: 0 auto; }
+header b { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 1.4rem; }
+h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 2.1rem; line-height: 1.12; margin: 1rem 0 0; }
+header p { margin: 0.8rem 0 0; }
+main { padding: 1.4rem 1.3rem 3rem; }
+.card { background: #fff; border-radius: 1rem; padding: 1.2rem; box-shadow: 0 1px 0 var(--line); margin-bottom: 1rem; }
+.card h2 { font-size: 1.05rem; margin: 0 0 0.3rem; }
+.card p { margin: 0 0 0.9rem; color: var(--soft); }
+.code { font: 700 1.7rem/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; margin: 0.2rem 0 0.9rem; color: var(--ink); }
+a.btn, button.btn { display: block; width: 100%; text-align: center; text-decoration: none; font: 700 1.05rem/1.2 inherit; font-family: inherit; padding: 0.95rem 1rem; border-radius: 999px; border: 2px solid var(--spruce); background: var(--spruce); color: #fff; cursor: pointer; }
+a.btn.sun { background: var(--stamp); border-color: var(--stamp); color: var(--ink); }
+button.btn.quiet { background: #fff; color: var(--spruce); }
+small { display: block; color: var(--soft); margin-top: 1.2rem; }
+small a { color: var(--spruce); font-weight: 700; }
+[hidden] { display: none !important; }
+</style></head>
+<body><header><div class="in"><b>Family Line</b><h1>You are invited to a family book</h1><p>A private book of photos and stories that everyone in it adds to. For iPhone and iPad.</p></div></header>
+<main>
+<div class="card"><h2>New to Family Line?</h2><p>Get the free app, then come back and tap this invite link again. It will open the app ready to join.</p><a class="btn sun" href="https://apps.apple.com/us/app/family-line-memory-book/id6846268507">Get Family Line on the App Store</a></div>
+<div class="card" id="has"><h2>Already have the app?</h2><p>Open it straight to this book.</p><a class="btn" id="open" href="https://apps.apple.com/us/app/family-line-memory-book/id6846268507">Open in Family Line</a></div>
+<div class="card" id="codecard"><h2>Your invite code</h2><p>If the app asks, choose "Join with an invite code" and enter:</p><div class="code" id="code"></div><button class="btn quiet" id="copy" type="button">Copy the code</button></div>
+<small>Family Line is invite only. No ads, no strangers, no public profiles. <a href="https://rotok9.github.io/familyline/">About Family Line</a></small>
+</main>
+<script>
+if (code) { document.getElementById("code").textContent = pretty; document.getElementById("open").href = appLink; }
+else { document.getElementById("codecard").hidden = true; document.getElementById("has").hidden = true; }
+document.getElementById("copy").addEventListener("click", function () {
+  var b = this;
+  (navigator.clipboard ? navigator.clipboard.writeText(pretty) : Promise.reject()).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Press and hold the code to copy it"; });
+});
+</script></body></html>`;
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
@@ -70,6 +116,19 @@ async function route(req, env) {
     const r = await family(fid).fetch(inner("/_init", "POST", { familyId: fid, familyName: b.familyName, name: b.name, code }));
     if (r.ok) await dir.fetch(inner("/register", "POST", { code, familyId: fid, kind: "invite" }));
     return r;
+  }
+
+  // The page an invite link opens. The code rides in the part of the link after "#", which browsers never send here.
+  if (p === "/j" && req.method === "GET") return new Response(INVITE_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+
+  // Someone holding an invite code may see which book it opens before they join (they could join and see everything anyway).
+  if (p === "/v1/peek" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    const look = await (await dir.fetch(inner("/lookup", "POST", { code: cleanCode(b.code), kind: "invite", ip, as: "peek" }))).json();
+    if (look.limited) return fail(429, "slow", "Too many tries. Wait an hour and check the code with your family.");
+    if (!look.familyId) return fail(404, "code", "That invite code does not match a family book. Check it with whoever invited you.");
+    const r = await (await family(look.familyId).fetch(inner("/_peek", "GET"))).json();
+    return json({ name: r.name || "", people: r.people || 0, already: Array.isArray(b.have) && b.have.includes(look.familyId) ? look.familyId : null });
   }
 
   if ((p === "/v1/join" || p === "/v1/signin") && req.method === "POST") {
@@ -166,7 +225,7 @@ export class Directory extends DurableObject {
     if (p === "/unregister") { this.apply({ op: "unregister", ...b }); return json({ ok: true }); }
     if (p === "/batch") { for (const op of b) this.apply(op); return json({ ok: true }); }
     if (p === "/lookup") {
-      if (this.limited(b.ip, "lookup", 20)) return json({ limited: true });
+      if (this.limited(b.ip, b.as === "peek" ? "peek" : "lookup", b.as === "peek" ? 30 : 20)) return json({ limited: true });
       const row = this.sql.exec("SELECT * FROM codes WHERE code=? AND kind=?", b.code, b.kind).toArray()[0];
       if (!row || (row.expires && row.expires < now())) return json({});
       return json({ familyId: row.familyId, memberId: row.memberId });
@@ -268,6 +327,8 @@ export class Family extends DurableObject {
     const dirOps = [];
     const out = (data, status = 200) => json(data, status, dirOps.length ? { "x-directory": JSON.stringify(dirOps) } : {});
     const body = async () => (M === "POST" || M === "PUT" ? await req.json().catch(() => ({})) : {});
+
+    if (p === "/_peek" && M === "GET") return json({ name: this.meta("name") || "", people: this.meta("id") ? this.one("SELECT COUNT(*) c FROM members WHERE gone=0").c : 0 });
 
     // ---- no member yet
     if (p === "/_init" && M === "POST") {

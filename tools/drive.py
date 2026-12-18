@@ -208,6 +208,26 @@ with sync_playwright() as p:
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", ellen); pg.goto(APP); pg.wait_for_selector(".print")
     pg.click(".rail .switch"); pg.wait_for_selector("text=Your books"); pg.wait_for_timeout(350); shot(pg, "t9-books.png"); ctx.close()
+    # invite links: a new phone lands on the join screen for that book, with the code filled in
+    ctx = b.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(APP + "#join=" + code[:3] + "-" + code[3:6] + "-" + code[6:]); pg.wait_for_selector("h2:has-text('Join The Hartwell Family')")
+    assert pg.input_value("#code").replace("-", "") == code and "people are in it" in pg.inner_text(".main"); pg.screenshot(path=str(OUT / "m7-invite-link.png"))
+    pg.fill("#name", "Nora"); pg.check("#agree"); pg.click("text=Join the book"); pg.wait_for_selector(".tour"); pg.click(".tour >> text=Skip"); pg.wait_for_selector(".print"); pg.close()
+    # someone who already has the app: the link offers the new book, name filled in, other book untouched
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(APP + "#join=" + pcode); pg.wait_for_selector("h2:has-text('Join Thursday Poker')"); assert pg.input_value("#name") == "Nora"; pg.screenshot(path=str(OUT / "m8-invite-link-second-book.png"))
+    pg.check("#agree"); pg.click("text=Join the book"); pg.wait_for_selector(".tour"); pg.click(".tour >> text=Skip"); pg.wait_for_selector("text=The night Tom lost")
+    assert len(json.loads(pg.evaluate("localStorage.getItem('lt.books')"))["list"]) == 2; pg.close()
+    # a link to a book this phone already has just opens that book
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(APP + "#join=" + code); pg.wait_for_selector("#toast:has-text('already in The Hartwell Family')"); pg.wait_for_selector(".print"); assert "Hartwell" in pg.inner_text(".top .switch") and pg.locator("#code").count() == 0
+    # a bad link says so and leaves the code box for a retype
+    pg.close(); pg = ctx.new_page(); pg.goto(APP + "#join=ZZZZZZZZZ"); pg.wait_for_selector(".problem"); assert "does not match" in pg.inner_text(".problem"); pg.click("text=Back to"); pg.wait_for_selector(".print")
+    # the invite page itself
+    pg.close(); pg = ctx.new_page(); pg.goto(API + "/j#" + code[:3] + "-" + code[3:6] + "-" + code[6:]); pg.wait_for_selector("#code"); assert pg.inner_text("#code").replace("-", "") == code
+    assert pg.get_attribute("#open", "href") == "familyline://join/" + code and "apps.apple.com" in pg.get_attribute("a.sun", "href"); pg.screenshot(path=str(OUT / "m9-invite-page.png"), full_page=True)
+    ctx.close()
     # delete account from the phone (Sam), keeping nothing
     ctx = b.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2, is_mobile=True)
     pg = ctx.new_page(); pg.goto(APP); pg.evaluate("(a) => localStorage.setItem('lt.creds', JSON.stringify({auth: a}))", sam); pg.goto(APP)

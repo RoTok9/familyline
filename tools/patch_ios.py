@@ -9,6 +9,7 @@ d["ITSAppUsesNonExemptEncryption"] = False
 d["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
 d["UISupportedInterfaceOrientations~ipad"] = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
 d["UIStatusBarStyle"] = "UIStatusBarStyleLightContent"
+d["CFBundleURLTypes"] = [{"CFBundleURLName": "app.familyline.memories", "CFBundleTypeRole": "Editor", "CFBundleURLSchemes": ["familyline"]}]  # invite links open the app
 plistlib.dump(d, open(p, "wb"))
 print("Info.plist set for", d["CFBundleDisplayName"])
 

@@ -23,7 +23,7 @@
   };
 
   const MAX_BOOKS = 12; // how many books one phone or tablet can keep
-  const S = { creds: null, books: [], adding: false, st: null, memories: null, tab: "book", stack: [], pre: "welcome", busy: false, err: "", week: null, draft: null, boards: null, pin: null, prefs: { size: "standard", remind: false } };
+  const S = { creds: null, books: [], adding: false, invite: null, st: null, memories: null, tab: "book", stack: [], pre: "welcome", busy: false, err: "", week: null, draft: null, boards: null, pin: null, prefs: { size: "standard", remind: false } };
 
   // ------------------------------------------------------------ storage
   const store = {
@@ -90,13 +90,39 @@
     try { if (native && Plug.StatusBar) Plug.StatusBar.setStyle({ style: "DARK" }); } catch (e) {}
     render();
     if (S.creds) refresh();
+    // An invite link opens the app here: familyline://join/CODE from the invite page, or the page's own address.
+    try {
+      if (native && Plug.App) { Plug.App.addListener("appUrlOpen", (e) => openInvite(e && e.url)); Plug.App.getLaunchUrl().then((r) => { if (r && r.url) openInvite(r.url); }).catch(() => {}); }
+      else if (/[#&]join=/.test(location.hash)) openInvite(location.hash);
+    } catch (e) {}
+  }
+  function codeFromLink(url) {
+    const m = /^familyline:\/\/join\/?([A-Za-z0-9-]*)/i.exec(url) || /\/j\/?#([A-Za-z0-9-]+)/.exec(url) || /[#&]join=([A-Za-z0-9-]+)/.exec(url);
+    const c = m ? m[1].replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 12) : "";
+    return c.length >= 6 ? c : "";
+  }
+  async function openInvite(url) {
+    const code = codeFromLink(String(url || "")); if (!code) return;
+    if (S.invite && S.invite.code === code && S.pre === "join") return; // the same link can be reported twice at launch
+    if (S.creds && !canAdd()) return toast("This device already keeps " + MAX_BOOKS + " books.");
+    closeSheet(); S.invite = { code, name: "", people: 0 }; S.err = ""; S.fresh = true; S.adding = !!S.creds; S.pre = "join"; render(); window.scrollTo(0, 0);
+    try {
+      const r = await api("POST", "/v1/peek", { code, have: S.books.map((b) => b.familyId) });
+      if (!S.invite || S.invite.code !== code) return;
+      if (r.already) {
+        const b = S.books.find((x) => x.familyId === r.already); S.invite = null; S.adding = false; S.pre = "welcome";
+        if (b && b !== S.creds) await openBook(b); else render();
+        return toast("You are already in " + (r.name || "this book"));
+      }
+      S.invite.name = r.name; S.invite.people = r.people; render();
+    } catch (e) { if (S.invite && S.invite.code === code) { S.invite.err = e.message; render(); } } // kept on the invite, since a refresh clears S.err
   }
   async function savePrefs() { await store.set("lt.prefs", JSON.stringify(S.prefs)); }
 
   // ------------------------------------------------------------ books on this device
   // One person can be in several books (their family, their in-laws, a group of friends). Each book is its own
   // membership with its own key, so the device keeps a short list and remembers which one is open.
-  const bookOf = (c) => ({ auth: c.auth, familyId: c.familyId || String(c.auth).split(".")[0], name: c.name || "" });
+  const bookOf = (c) => ({ auth: c.auth, familyId: c.familyId || String(c.auth).split(".")[0], name: c.name || "", me: c.me || "" });
   async function saveBooks() { await store.set("lt.books", JSON.stringify({ cur: S.creds ? S.creds.auth : null, list: S.books })); }
   async function loadBooks() {
     let saved = null, old = null;
@@ -123,7 +149,7 @@
   }
   async function enter(creds) {
     const b = bookOf(creds); S.books = S.books.filter((x) => x.familyId !== b.familyId).concat([b]);
-    clearBook(); S.creds = b; S.adding = false; S.pre = "welcome"; await saveBooks(); render(); window.scrollTo(0, 0); await refresh();
+    clearBook(); S.creds = b; S.adding = false; S.invite = null; S.pre = "welcome"; await saveBooks(); render(); window.scrollTo(0, 0); await refresh();
   }
   async function openBook(b) {
     if (!b || b === S.creds) return;
@@ -133,7 +159,7 @@
     try {
       const [st, list] = await Promise.all([api("GET", "/v1/f/state"), api("GET", "/v1/f/memories")]);
       S.st = st; S.memories = list.memories; S.err = "";
-      if (S.creds && S.creds.name !== st.family.name) { S.creds.name = st.family.name; saveBooks(); }
+      if (S.creds && (S.creds.name !== st.family.name || S.creds.me !== st.me.name)) { S.creds.name = st.family.name; S.creds.me = st.me.name; saveBooks(); }
     } catch (e) { if (!quiet) S.err = e.message; }
     render();
   }
@@ -181,7 +207,7 @@
   function setupFrame(title, inner) {
     return '<div class="frame setup"><div class="top"><button class="back" data-act="pre" data-to="welcome">' + ICON.back + (S.adding ? "Back to " + esc(S.creds ? bookName(S.creds) : "your book") : "Back") + '</button><h1></h1></div><div class="main"><h2>' + title + "</h2>" + inner + "</div></div>";
   }
-  const myName = () => (S.adding && S.st ? ' value="' + esc(S.st.me.name) + '"' : "");
+  const myName = () => { const n = S.adding ? (S.st ? S.st.me.name : S.creds && S.creds.me) : ""; return n ? ' value="' + esc(n) + '"' : ""; };
   const agreeBox = '<label class="check"><input type="checkbox" id="agree"><span>I agree to the <button type="button" class="link" style="display:inline;padding:0;min-height:0" data-act="open" data-url="terms.html">Terms</button> and the family rules: be kind, and only share what is yours to share. Hurtful or explicit content is not allowed and can be reported and removed.</span></label>';
   function viewStart() {
     return setupFrame(S.adding ? "Start a new book" : "Start a family book", '<p class="hint" style="margin-top:.5rem">' + (S.adding ? "For another side of the family, or for a group of friends. You will get an invite code to send them. Your other books stay just as they are." : "You will get an invite code to send to your family.") + "</p>" +
@@ -190,9 +216,12 @@
       '<button class="btn wide" style="margin-top:1.3rem" data-act="create"' + (S.busy ? " disabled" : "") + ">" + (S.busy ? "Starting your book" : "Start the book") + "</button>");
   }
   function viewJoin() {
-    return setupFrame(S.adding ? "Join another book" : "Join your family", '<p class="hint" style="margin-top:.5rem">Ask whoever invited you for the nine-letter code.' + (S.adding ? " Your other books stay just as they are." : "") + "</p>" +
-      '<label class="field">Invite code<input type="text" id="code" maxlength="14" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC-DEF-GHJ" style="font-family:var(--mono);letter-spacing:.08em"></label>' +
-      '<label class="field">Your name<small>' + (S.adding ? "What the people in this book call you." : "What your family calls you.") + '</small><input type="text" id="name" maxlength="40" autocomplete="given-name" autocapitalize="words"' + myName() + "></label>" + agreeBox + problem(S.err) +
+    const inv = S.invite, named = inv && inv.name;
+    const hint = named ? "You were invited to this book" + (inv.people ? ". " + inv.people + (inv.people === 1 ? " person is" : " people are") + " in it so far" : "") + ". Add your name to join." + (S.adding ? " Your other books stay just as they are." : "")
+      : "Ask whoever invited you for the nine-letter code." + (S.adding ? " Your other books stay just as they are." : "");
+    return setupFrame(named ? "Join " + esc(inv.name) : S.adding ? "Join another book" : "Join your family", '<p class="hint" style="margin-top:.5rem">' + hint + "</p>" +
+      '<label class="field">Invite code<input type="text" id="code" maxlength="14" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC-DEF-GHJ" style="font-family:var(--mono);letter-spacing:.08em"' + (inv ? ' value="' + esc(fmtCode(inv.code)) + '"' : "") + "></label>" +
+      '<label class="field">Your name<small>' + (S.adding || named ? "What the people in this book call you." : "What your family calls you.") + '</small><input type="text" id="name" maxlength="40" autocomplete="given-name" autocapitalize="words"' + myName() + "></label>" + agreeBox + problem(S.err || (inv && inv.err) || "") +
       '<button class="btn wide" style="margin-top:1.3rem" data-act="join"' + (S.busy ? " disabled" : "") + ">" + (S.busy ? "Joining" : "Join the book") + "</button>");
   }
   function viewSignin() {
@@ -583,7 +612,7 @@
     try { if (native && Plug.Share) { await Plug.Share.share({ text }); return; } if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
     try { await navigator.clipboard.writeText(text); toast("Invite copied"); } catch (e) { sheet("<h2>Share this with your family</h2><p>" + esc(text) + '</p><div class="stack"><button class="btn wide" data-act="close">Done</button></div>'); }
   }
-  const inviteText = () => "Join " + S.st.family.name + " on " + LT.name + ", our family book. Get the app, choose \"Join with an invite code\" and enter " + fmtCode(S.st.family.code) + ". Already use " + LT.name + "? Tap your book\u2019s name, then Join another book. " + LT.site;
+  const inviteText = () => "Join " + S.st.family.name + " on " + LT.name + ", our family book. Your invite code is " + fmtCode(S.st.family.code) + ". Tap to get the app, or to open it and join: " + (LT.join || LT.api + "/j") + "#" + fmtCode(S.st.family.code);
   async function setReminder(on) {
     const LN = Plug.LocalNotifications;
     if (!native || !LN) { S.prefs.remind = on; await savePrefs(); return on; }
@@ -596,13 +625,13 @@
   }
 
   const ACT = {
-    pre(el) { go(() => { if (S.adding && el.dataset.to === "welcome") { S.adding = false; S.pre = "welcome"; } else S.pre = el.dataset.to; }); },
+    pre(el) { go(() => { S.invite = null; if (S.adding && el.dataset.to === "welcome") { S.adding = false; S.pre = "welcome"; } else S.pre = el.dataset.to; }); },
     books() {
       sheet("<h2>Your books</h2>" + (S.books.length > 1 ? '<p>Tap a book to open it.</p>' : "<p>You can be in more than one book: one for each side of the family, one for a group of friends.</p>") + booksList() +
         '<div class="stack">' + addButtons("wide") + (canAdd() ? '<button class="link" data-act="book-add" data-to="signin">I have a sign-in code for another book</button>' : "") + '<button class="btn wide quiet" data-act="close">Close</button></div>');
     },
     "book-open"(el) { const b = S.books[Number(el.dataset.i)]; closeSheet(); if (b && b !== S.creds) openBook(b).then(() => toast("Now in " + bookName(b))); },
-    "book-add"(el) { if (!canAdd()) return; closeSheet(); go(() => { S.adding = true; S.pre = el.dataset.to; }); },
+    "book-add"(el) { if (!canAdd()) return; closeSheet(); go(() => { S.invite = null; S.adding = true; S.pre = el.dataset.to; }); },
     open(el) { const url = LT.site + "/" + el.dataset.url; if (native && Plug.Browser) Plug.Browser.open({ url }); else window.open(url, "_blank"); },
     close() { closeSheet(); },
     tour() { closeSheet(); S.tour = { i: 0 }; render(); window.scrollTo(0, 0); },
@@ -618,7 +647,7 @@
       await run("create", async () => { const c = await api("POST", "/v1/families", { name, familyName, agreed }); S.busy = false; S.tour = { i: 0, fresh: true }; await enter(c); });
     },
     async join() {
-      const name = val("name"), code = val("code"), agreed = $("#agree").checked;
+      const name = val("name"), code = val("code"), agreed = $("#agree").checked; if (S.invite) S.invite.err = "";
       if (!code || !name) { S.err = "Enter the invite code and your name."; return render(); }
       if (!agreed) { S.err = "Tick the box to agree to the terms and family rules."; return render(); }
       await run("join", async () => { const c = await api("POST", "/v1/join", { name, code, agreed, have: S.books.map((b) => b.familyId) }); S.busy = false; S.tour = { i: 0 }; await enter(c); });

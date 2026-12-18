@@ -7,7 +7,7 @@ A private family book everyone writes in, for iPhone and iPad. Add a memory, and
 ## What is here
 
 1. `app/` The app itself: plain HTML, CSS and JavaScript, no build step.
-2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 130 end-to-end checks against a local copy.
+2. `server/` Cloudflare Worker. One private Durable Object per family (SQLite, photos included) plus a small directory for invite codes. `npm test` runs 134 end-to-end checks against a local copy.
 3. `mobile/` Capacitor shell with the Xcode project for iPhone and iPad.
 4. `site/` Home, help, privacy and terms pages for GitHub Pages.
 5. `store/` App Store listing text, review notes, privacy answers, icon and screenshots.
@@ -20,6 +20,10 @@ There is no email and no password. Starting or joining a family book creates a m
 ## More than one book
 
 One person can be in several books: their family, their in-laws, a group of friends. Each book is a separate membership with its own key, so the server needs nothing new. The app keeps the list on the device (`lt.books`) and remembers which book is open. Tapping the book's name opens the list, with "Join another book" and "Start a new book". A sign-in saved by version 1.0 (`lt.creds`) is carried over on first launch.
+
+## Invite links
+
+"Share the invite" sends `https://familyline.tokarskirj.workers.dev/j#CODE`. The server serves that page (`/j`) and never sees the code, because it rides after the `#`. The page has an App Store button and an "Open in Family Line" button, which opens `familyline://join/CODE`. The app registers that scheme in `Info.plist`, hears it through the Capacitor App plugin, asks the server which book the code opens (`POST /v1/peek`) and shows the join screen with the code filled in. A book the device already has is simply opened. Universal Links (the https link opening the app with no extra tap) would need the Associated Domains capability and a new signing profile; the page address was chosen so that can be added later without changing the link.
 
 ## Ship it
 

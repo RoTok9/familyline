@@ -102,7 +102,9 @@ What's New text (4000 max):
 
 Now you can be in more than one book. Keep one for each side of the family and one for your friends. Tap the name of your book at the top to join another book with an invite code, start a new one, or move between them. Each book stays private to the people in it.
 
-Extra line for the App Review notes: "New in 1.1: a person can belong to more than one family book. Tap the book's name at the top of the Book tab (or at the top of the side rail on iPad) to open Your books, then Start a new book or Join another book. Account deletion works per book from the Family tab."
+Invites are easier too. The invite link now opens the app right on the book you were invited to, with the code filled in. New to Family Line? The same link takes you to the App Store first.
+
+Extra line for the App Review notes: "New in 1.1: a person can belong to more than one family book. Tap the book's name at the top of the Book tab (or at the top of the side rail on iPad) to open Your books, then Start a new book or Join another book. Account deletion works per book from the Family tab. Invite links (https://familyline.tokarskirj.workers.dev/j#CODE) open a web page with an App Store button and an "Open in Family Line" button, which opens the app's join screen through the familyline:// link scheme."
 
 Before submitting: 1.0.0 has to be released first (released December 17, 2026). The help page has the "Be in more than one book" entry.
 

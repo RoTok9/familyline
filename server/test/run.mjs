@@ -364,6 +364,17 @@ try {
   r = await call("GET", `/admin/family/${"0".repeat(32)}/stats`, { admin: "test-admin" });
   ok(r.status === 404, "no totals for a family that does not exist");
 
+  // the invite link: a page that never sees the code, and a look at the book before joining
+  r = await fetch(BASE + "/j");
+  let page = await r.text();
+  ok(r.status === 200 && (r.headers.get("content-type") || "").includes("text/html") && page.includes("apps.apple.com") && page.includes("familyline://join/"), "invite page is served");
+  r = await call("POST", "/v1/peek", { body: { code: rv.code, have: [] } });
+  ok(r.status === 200 && r.data.name === "The Reviews" && r.data.people >= 1 && r.data.already === null, "an invite code shows which book it opens");
+  r = await call("POST", "/v1/peek", { body: { code: rv.code.toLowerCase(), have: [rv.id] } });
+  ok(r.status === 200 && r.data.already === rv.id, "a device that already has the book is told so");
+  r = await call("POST", "/v1/peek", { body: { code: "ZZZZZZZZZ" } });
+  ok(r.status === 404 && r.data.error === "code", "a wrong code shows nothing");
+
   // one person, more than one book
   r = await call("POST", "/v1/families", { body: { familyName: "The Lake House Crew", name: "Dana", agreed: true } });
   ok(r.status === 200 && r.data.familyId && r.data.familyId !== fid, "the same person can start a second book");
